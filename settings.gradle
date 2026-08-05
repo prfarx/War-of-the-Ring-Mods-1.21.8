@@ -9,5 +9,6 @@ pluginManagement {
 	}
 }
 
-// Should match your modid
-rootProject.name = 'reinforcedclaims'
+rootProject.name = 'war-of-the-ring-mods'
+
+include('reinforcedclaims', 'waystones')
