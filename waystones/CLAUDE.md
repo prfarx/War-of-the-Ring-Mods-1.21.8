@@ -28,24 +28,41 @@ There is no test suite and no linter. `build` is the only correctness gate.
 ### The waystone has no custom block or item registry entry
 
 A vanilla client can only render block/item ids it already knows. Registering a new `Block` would
-require the mod client-side too. So a placed waystone is **not** a custom block: it's a `barrier`
-block (for collision and as the thing a player right-clicks) topped with `item_display` entities —
-vanilla decorative entities that render an arbitrary vanilla item at an arbitrary position/scale.
-The "andesite waystone" look is a small andesite block and slabs rendered this way; the glowing
-"rune" faces are `player_head` items whose profile texture is overridden to KawaMood's
-custom skin-server textures (ported from the `pk_waystones` datapack this mod is inspired by — see
-`NOTICE.md`). None of this requires a resource pack or a mod on the client.
+require the mod client-side too. So a placed waystone is **not** a custom block: its two real world
+blocks are `barrier` blocks stacked at `pos` and `pos.up()` (for collision and as the thing a player
+right-clicks), topped with vanilla display entities — decorative entities that render an arbitrary
+vanilla block/text at an arbitrary position/scale. The visible body is a wall block and a slab, both
+`block_display` (so each keeps its real block shape rather than an item's icon model, at their normal
+1x size), and the "rune band" is a regular-block `block_display` wrapped by 4 `text_display` entities
+— one per side — showing that skin's config-defined rune text in its config-defined color. None of
+this requires a resource pack or a mod on the client.
+
+Because the second barrier sits one block above the stored `pos`, anything that resolves a waystone
+from a clicked/broken `BlockPos` (`WaystoneEvents.onUseBlock`, `onBreakAttempt`) must check both that
+position and `pos.down()`.
 
 `waystone/WaystoneStructure` builds/tears down this entity group. Because `DisplayEntity`'s own
-setters (`setItemStack`, `setTransformation`, `setItemDisplayContext`) are private, parts are spawned
-by handing `EntityType.loadEntityWithPassengers` a hand-built NBT compound (`id`, `item`,
-`item_display`, `transformation`) — exactly what `/summon minecraft:item_display {...}` does
-internally. This is the *only* public entry point for this; don't try to construct/mutate an
-`ItemDisplayEntity` directly from outside its package.
+setters (`setTransformation`, etc.) are private, parts are spawned by handing
+`EntityType.loadEntityWithPassengers` a hand-built NBT compound (`id`, `transformation`, plus
+`block_state` for `block_display` or `text`/`billboard`/`background` for `text_display`) — exactly
+what the equivalent `/summon` command does internally. This is the *only* public entry point for
+this; don't try to construct/mutate a display entity directly from outside its package.
+`transformation` NBT is not statically checked —
+Minecraft's codec silently discards the whole compound (falling back to an untransformed default) if
+any of its four fields (`translation`, `scale`, `left_rotation`, `right_rotation`) is missing, so a
+mistake here only surfaces as a `Serialization errors` warning in the server log, not a compile error
+or an exception. Always place a test waystone and check the log after touching this code.
 
 A `Waystone`'s persisted record stores the UUIDs of every entity its structure spawned
 (`Waystone.displayEntities`), so removal never has to re-derive the layout — it just discards those
-entities and clears the barrier.
+entities and clears both barriers.
+
+### Skins are config-defined, not hardcoded
+
+`WaystoneSkin` is a registry (`WaystoneSkin.load(Config)`, called once at startup after `Config.load()`),
+not an enum — every skin's block ids (`base`/`wall`/`slab`) and rune-band appearance (`runeText`,
+`textColor`) live in `Config#skins`, seeded with 7 defaults on first run and freely editable; adding a
+new entry to that map adds a new skin with no code change.
 
 ### Persistence
 

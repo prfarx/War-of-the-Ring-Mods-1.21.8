@@ -1,18 +1,16 @@
 package dev.waystones.waystone;
 
+import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityType;
 import net.minecraft.entity.SpawnReason;
-import net.minecraft.item.ItemDisplayContext;
-import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NbtCompound;
-import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtFloat;
+import net.minecraft.nbt.NbtHelper;
 import net.minecraft.nbt.NbtList;
-import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.NbtString;
-import net.minecraft.registry.RegistryOps;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 
@@ -21,51 +19,72 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Builds and tears down a waystone's vanilla-client-compatible visual: a {@code barrier} block for
- * collision (and as the thing a player right-clicks), topped with {@code item_display} entities
- * showing block items and custom-textured player heads. No custom block or item registry entry is
- * ever involved, so a stock vanilla client renders this correctly with no mod installed. See
- * NOTICE.md for the origin of the skin textures, and this subproject's CLAUDE.md for why entities
- * are spawned via hand-built NBT rather than direct API calls.
+ * Builds and tears down a waystone's vanilla-client-compatible visual: two stacked {@code barrier}
+ * blocks (for collision and as the thing a player right-clicks), topped with a wall/slab/regular-
+ * block trio of {@code block_display} entities and a 4-sided rune-text band of {@code text_display}
+ * entities. No custom block or item registry entry is ever involved, so a stock vanilla client
+ * renders this correctly with no mod installed. See this subproject's CLAUDE.md for why entities are
+ * spawned via hand-built NBT rather than direct API calls.
  */
 public final class WaystoneStructure {
 
     public static final String PART_TAG = "waystones:part";
 
+    /** Uniform scale applied to every display part of the structure — block_display renders true-to-size at 1x. */
+    private static final float BLOCK_SCALE = 1f;
+    /** How far each rune-text face sits from the structure's center column, in blocks. */
+    private static final float RUNE_TEXT_RADIUS = 0.6f;
+    /** Height (relative to {@code pos}) of the regular-block rune core and its 4 text faces. */
+    private static final float RUNE_CORE_Y = 1.75f;
+
     private WaystoneStructure() {
     }
 
-    /** Places the barrier and every display entity for {@code skin} at {@code pos}. Returns the spawned entities' ids. */
+    /**
+     * Places the two stacked barriers and every display entity for {@code skin} at {@code pos}.
+     * Returns the spawned entities' ids.
+     */
     public static List<UUID> place(ServerWorld world, BlockPos pos, WaystoneSkin skin) {
         world.setBlockState(pos, Blocks.BARRIER.getDefaultState());
+        world.setBlockState(pos.up(), Blocks.BARRIER.getDefaultState());
 
         List<UUID> ids = new ArrayList<>();
-        ItemStack base = new ItemStack(skin.baseItem());
-        ItemStack slab = new ItemStack(skin.slabItem());
 
-        // Base: a shrunk block near the bottom, a slab at mid-height, and a flared slab capping it.
-        ids.add(spawnPart(world, pos, base, ItemDisplayContext.FIXED, 0.6875f, 0.5f, 0.755f, 0.5f));
-        ids.add(spawnPart(world, pos, slab, ItemDisplayContext.FIXED, 1f, 0.5f, 0.5f, 0.5f));
-        ids.add(spawnPart(world, pos, slab, ItemDisplayContext.FIXED, 0.9375f, 0.5f, 1.235f, 0.5f));
-        // Top: same slab, one block higher (translation y bakes in the +2 the datapack applies via /positioned).
-        ids.add(spawnPart(world, pos, slab, ItemDisplayContext.FIXED, 0.9375f, 0.5f, 2.177f, 0.5f));
+        // Wall block, rendered as a block_display so it keeps its real wall shape rather than an item's icon model.
+        BlockState wallState = Block.getBlockFromItem(skin.wallItem()).getDefaultState();
+        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.5f, 0.755f, 0.5f));
 
-        // Middle band: 4 skin textures, each on 2 opposite corners, at two heights.
-        float[][] headSpots = {
-                {0.7505f, 2.0005f, 0.2495f}, {0.2495f, 1.4995f, 0.7505f}, // texture 0
-                {0.2495f, 2.0005f, 0.2495f}, {0.7505f, 1.4995f, 0.7505f}, // texture 1
-                {0.7505f, 2.0005f, 0.7505f}, {0.2495f, 1.4995f, 0.2495f}, // texture 2
-                {0.2495f, 2.0005f, 0.7505f}, {0.7505f, 1.4995f, 0.2495f}, // texture 3
+        // Slab, likewise a block_display for its real slab shape.
+        BlockState slabState = Block.getBlockFromItem(skin.slabItem()).getDefaultState();
+        ids.add(spawnBlockDisplay(world, pos, slabState, BLOCK_SCALE, 0.5f, 0.5f, 0.5f));
+
+        // Rune core: the regular block, wrapped by rune text on all 4 sides.
+        BlockState baseState = Block.getBlockFromItem(skin.baseItem()).getDefaultState();
+        ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.5f, RUNE_CORE_Y, 0.5f));
+        ids.addAll(spawnRuneBand(world, pos, skin));
+
+        return ids;
+    }
+
+    /** The 4 rune-text faces wrapped around the rune core, facing north/east/south/west. */
+    private static List<UUID> spawnRuneBand(ServerWorld world, BlockPos pos, WaystoneSkin skin) {
+        List<UUID> ids = new ArrayList<>();
+        // {yaw degrees, offset x, offset z}: each face sits RUNE_TEXT_RADIUS out from center, rotated to look outward.
+        float[][] faces = {
+                {0f, 0f, -RUNE_TEXT_RADIUS},   // north
+                {90f, RUNE_TEXT_RADIUS, 0f},   // east
+                {180f, 0f, RUNE_TEXT_RADIUS},  // south
+                {270f, -RUNE_TEXT_RADIUS, 0f}, // west
         };
-        for (int i = 0; i < headSpots.length; i++) {
-            ItemStack head = skin.headStack(i / 2);
-            float[] spot = headSpots[i];
-            ids.add(spawnPart(world, pos, head, ItemDisplayContext.HEAD, 1.002f, spot[0], spot[1], spot[2]));
+        for (float[] face : faces) {
+            NbtList rotation = yAxisRotation(face[0]);
+            ids.add(spawnTextDisplay(world, pos, skin.runeText, skin.textColor, BLOCK_SCALE,
+                    0.5f + face[1], RUNE_CORE_Y, 0.5f + face[2], rotation));
         }
         return ids;
     }
 
-    /** Discards every display entity in {@code ids} and clears the barrier. */
+    /** Discards every display entity in {@code ids} and clears the two barriers. */
     public static void remove(ServerWorld world, BlockPos pos, List<UUID> ids) {
         for (UUID id : ids) {
             Entity entity = world.getEntity(id);
@@ -73,26 +92,46 @@ public final class WaystoneStructure {
                 entity.discard();
             }
         }
-        if (world.getBlockState(pos).isOf(Blocks.BARRIER)) {
+        if (world.getBlockState(pos.up()).isOf(Blocks.BARRIER)) {
+            world.setBlockState(pos.up(), Blocks.AIR.getDefaultState());
             world.setBlockState(pos, Blocks.AIR.getDefaultState());
         }
     }
 
-    private static UUID spawnPart(ServerWorld world, BlockPos pos, ItemStack stack, ItemDisplayContext context,
-                                   float scale, float tx, float ty, float tz) {
+    private static UUID spawnBlockDisplay(ServerWorld world, BlockPos pos, BlockState state,
+                                           float scale, float tx, float ty, float tz) {
+        NbtCompound nbt = baseNbt("minecraft:block_display", scale, tx, ty, tz, identityQuaternion());
+        nbt.put("block_state", NbtHelper.fromBlockState(state));
+        return spawnEntity(world, pos, nbt);
+    }
+
+    private static UUID spawnTextDisplay(ServerWorld world, BlockPos pos, String text, int color,
+                                          float scale, float tx, float ty, float tz, NbtList leftRotation) {
+        NbtCompound nbt = baseNbt("minecraft:text_display", scale, tx, ty, tz, leftRotation);
+        String json = "{\"text\":\"" + escapeJson(text) + "\",\"color\":\"#" + String.format("%06X", color) + "\"}";
+        nbt.putString("text", json);
+        nbt.putString("billboard", "fixed");
+        nbt.putInt("background", 0);
+        return spawnEntity(world, pos, nbt);
+    }
+
+    /** The shared {@code id`/`transformation`/`Tags} scaffolding every display part needs. */
+    private static NbtCompound baseNbt(String entityId, float scale, float tx, float ty, float tz, NbtList leftRotation) {
         NbtCompound nbt = new NbtCompound();
-        nbt.putString("id", "minecraft:item_display");
-        RegistryOps<NbtElement> ops = RegistryOps.of(NbtOps.INSTANCE, world.getRegistryManager());
-        nbt.put("item", ItemStack.CODEC, ops, stack);
-        nbt.putString("item_display", context.asString());
+        nbt.putString("id", entityId);
         NbtCompound transformation = new NbtCompound();
         transformation.put("translation", floatList(tx, ty, tz));
         transformation.put("scale", floatList(scale, scale, scale));
+        transformation.put("left_rotation", leftRotation);
+        transformation.put("right_rotation", identityQuaternion());
         nbt.put("transformation", transformation);
         NbtList tags = new NbtList();
         tags.add(NbtString.of(PART_TAG));
         nbt.put("Tags", tags);
+        return nbt;
+    }
 
+    private static UUID spawnEntity(ServerWorld world, BlockPos pos, NbtCompound nbt) {
         Entity entity = EntityType.loadEntityWithPassengers(nbt, world, SpawnReason.TRIGGERED, e -> {
             e.refreshPositionAndAngles(pos.getX(), pos.getY(), pos.getZ(), 0f, 0f);
             world.spawnEntity(e);
@@ -101,11 +140,34 @@ public final class WaystoneStructure {
         return entity.getUuid();
     }
 
+    private static String escapeJson(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+
     private static NbtList floatList(float a, float b, float c) {
         NbtList list = new NbtList();
         list.add(NbtFloat.of(a));
         list.add(NbtFloat.of(b));
         list.add(NbtFloat.of(c));
+        return list;
+    }
+
+    private static NbtList identityQuaternion() {
+        return floatList4(0f, 0f, 0f, 1f);
+    }
+
+    /** A quaternion rotating {@code degrees} around the Y axis. */
+    private static NbtList yAxisRotation(float degrees) {
+        double half = Math.toRadians(degrees) / 2.0;
+        return floatList4(0f, (float) Math.sin(half), 0f, (float) Math.cos(half));
+    }
+
+    private static NbtList floatList4(float a, float b, float c, float d) {
+        NbtList list = new NbtList();
+        list.add(NbtFloat.of(a));
+        list.add(NbtFloat.of(b));
+        list.add(NbtFloat.of(c));
+        list.add(NbtFloat.of(d));
         return list;
     }
 }

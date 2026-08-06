@@ -6,8 +6,8 @@ on the server — works on a dedicated server with no client install needed, and
 ## Placing a waystone
 
 Only operators (permission level 4) can place or remove waystones. Get one with
-`/waystone give <skin> [player]` (skins: `andesite`, `copper`, `deepslate`, `mossy`, `nether`,
-`prismarine`, `sand`, `tuff`), then right-click a block face to place it.
+`/waystone give <skin> [player]` (skins: `andesite`, `deepslate`, `mossy`, `nether`, `prismarine`,
+`sand`, `tuff` by default — see `skins` below), then right-click a block face to place it.
 
 A freshly placed waystone has no name yet, and an unnamed waystone can't be traveled to or from.
 **Shift-right-click** it as an operator to open a rename prompt (a vanilla anvil-style text box).
@@ -52,8 +52,11 @@ All under `/waystone`, all permission level 4:
   case-insensitively). `"bree": ["rivendell"]` lets travelers *at* Bree go *to* Rivendell; it does
   not by itself allow the reverse trip — list `"rivendell": ["bree"]` too for a round trip. Renaming
   a waystone in-game does not rename it in this file — update the config to match.
+- `skins` — every waystone skin, keyed by id. Each entry has `base`/`wall`/`slab` (vanilla block ids)
+  and `runeText`/`textColor` (the rune band's text and its `#RRGGBB` color). Edit an existing entry
+  to restyle that skin, or add a new key to add a new one — no code change needed.
 
 ## Credits
 
-The waystone's look (its block shape and the custom head-texture skins) is adapted from KawaMood's
-`pk_waystones` datapack — see `NOTICE.md`.
+The waystone's block-stack-and-display-entity visual technique was originally inspired by
+KawaMood's `pk_waystones` datapack. The per-material look is now entirely config-defined.

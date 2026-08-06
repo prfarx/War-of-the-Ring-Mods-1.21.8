@@ -16,7 +16,6 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
-import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 
 import static net.minecraft.server.command.CommandManager.argument;
@@ -46,7 +45,7 @@ public final class WaystoneCommand {
     }
 
     private static CompletableFuture<Suggestions> suggestSkins(CommandContext<ServerCommandSource> ctx, SuggestionsBuilder builder) {
-        return CommandSource.suggestMatching(Arrays.stream(WaystoneSkin.values()).map(WaystoneSkin::id), builder);
+        return CommandSource.suggestMatching(WaystoneSkin.all().stream().map(WaystoneSkin::id), builder);
     }
 
     private static CompletableFuture<Suggestions> suggestNames(CommandContext<ServerCommandSource> ctx, SuggestionsBuilder builder) {

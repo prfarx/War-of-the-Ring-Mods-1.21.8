@@ -48,7 +48,12 @@ public final class WaystoneEvents {
         BlockPos clicked = hitResult.getBlockPos();
         Identifier dimension = serverWorld.getRegistryKey().getValue();
 
+        // A waystone's stored pos is its base slab; its barrier (the actual clickable block) sits
+        // one above that, so a click on the barrier resolves by checking one block down too.
         Waystone existing = state.at(dimension, clicked);
+        if (existing == null) {
+            existing = state.at(dimension, clicked.down());
+        }
         if (existing != null) {
             return onUseExisting(serverPlayer, state, existing);
         }
@@ -109,7 +114,7 @@ public final class WaystoneEvents {
             return ActionResult.FAIL;
         }
         BlockPos anchor = clicked.offset(side);
-        if (!world.getBlockState(anchor).isAir()) {
+        if (!world.getBlockState(anchor).isAir() || !world.getBlockState(anchor.up()).isAir()) {
             player.sendMessage(Text.literal("There's no room to place a waystone there.").formatted(Formatting.RED), true);
             player.playerScreenHandler.syncState();
             return ActionResult.FAIL;
@@ -144,6 +149,9 @@ public final class WaystoneEvents {
         WaystoneState state = WaystoneState.get(serverWorld.getServer());
         Identifier dimension = serverWorld.getRegistryKey().getValue();
         Waystone waystone = state.at(dimension, pos);
+        if (waystone == null) {
+            waystone = state.at(dimension, pos.down());
+        }
         if (waystone == null) {
             return true;
         }
