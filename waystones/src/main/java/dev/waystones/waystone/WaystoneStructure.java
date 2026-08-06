@@ -33,9 +33,9 @@ public final class WaystoneStructure {
     /** Uniform scale applied to every display part of the structure — block_display renders true-to-size at 1x. */
     private static final float BLOCK_SCALE = 1f;
     /** How far each rune-text face sits from the structure's center column, in blocks. */
-    private static final float RUNE_TEXT_RADIUS = 0.6f;
+    private static final float RUNE_TEXT_RADIUS = 0.5f;
     /** Height (relative to {@code pos}) of the regular-block rune core and its 4 text faces. */
-    private static final float RUNE_CORE_Y = 1.75f;
+    private static final float RUNE_CORE_Y = 1.25f;
 
     private WaystoneStructure() {
     }
@@ -52,15 +52,15 @@ public final class WaystoneStructure {
 
         // Wall block, rendered as a block_display so it keeps its real wall shape rather than an item's icon model.
         BlockState wallState = Block.getBlockFromItem(skin.wallItem()).getDefaultState();
-        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.5f, 0.755f, 0.5f));
+        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.0f, 0.255f, 0.0f));
 
         // Slab, likewise a block_display for its real slab shape.
         BlockState slabState = Block.getBlockFromItem(skin.slabItem()).getDefaultState();
-        ids.add(spawnBlockDisplay(world, pos, slabState, BLOCK_SCALE, 0.5f, 0.5f, 0.5f));
+        ids.add(spawnBlockDisplay(world, pos, slabState, BLOCK_SCALE, 0.0f, 0.0f, 0.0f));
 
         // Rune core: the regular block, wrapped by rune text on all 4 sides.
         BlockState baseState = Block.getBlockFromItem(skin.baseItem()).getDefaultState();
-        ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.5f, RUNE_CORE_Y, 0.5f));
+        ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, RUNE_CORE_Y, 0.0f));
         ids.addAll(spawnRuneBand(world, pos, skin));
 
         return ids;
@@ -71,15 +71,15 @@ public final class WaystoneStructure {
         List<UUID> ids = new ArrayList<>();
         // {yaw degrees, offset x, offset z}: each face sits RUNE_TEXT_RADIUS out from center, rotated to look outward.
         float[][] faces = {
-                {0f, 0f, -RUNE_TEXT_RADIUS},   // north
+                {180f, 0f, -RUNE_TEXT_RADIUS},   // north
                 {90f, RUNE_TEXT_RADIUS, 0f},   // east
-                {180f, 0f, RUNE_TEXT_RADIUS},  // south
+                {0f, 0f, RUNE_TEXT_RADIUS},  // south
                 {270f, -RUNE_TEXT_RADIUS, 0f}, // west
         };
         for (float[] face : faces) {
             NbtList rotation = yAxisRotation(face[0]);
-            ids.add(spawnTextDisplay(world, pos, skin.runeText, skin.textColor, BLOCK_SCALE,
-                    0.5f + face[1], RUNE_CORE_Y, 0.5f + face[2], rotation));
+            ids.add(spawnTextDisplay(world, pos, skin.runeText, skin.textColor, BLOCK_SCALE * 2.5f,
+                    0.5f + face[1], RUNE_CORE_Y + 0.25f, 0.5f + face[2], rotation));
         }
         return ids;
     }
@@ -108,8 +108,13 @@ public final class WaystoneStructure {
     private static UUID spawnTextDisplay(ServerWorld world, BlockPos pos, String text, int color,
                                           float scale, float tx, float ty, float tz, NbtList leftRotation) {
         NbtCompound nbt = baseNbt("minecraft:text_display", scale, tx, ty, tz, leftRotation);
-        String json = "{\"text\":\"" + escapeJson(text) + "\",\"color\":\"#" + String.format("%06X", color) + "\"}";
-        nbt.putString("text", json);
+        // The "text" tag must be an NBT compound ({text: "...", color: "..."}), not a JSON string: the
+        // 1.21.8 text-component codec decodes a bare NBT string tag as literal plain text (it never
+        // re-parses string content as JSON), so a hand-built JSON blob here would render verbatim.
+        NbtCompound textComponent = new NbtCompound();
+        textComponent.putString("text", text == null ? "" : text);
+        textComponent.putString("color", "#" + String.format("%06X", color));
+        nbt.put("text", textComponent);
         nbt.putString("billboard", "fixed");
         nbt.putInt("background", 0);
         return spawnEntity(world, pos, nbt);
@@ -138,10 +143,6 @@ public final class WaystoneStructure {
             return e;
         });
         return entity.getUuid();
-    }
-
-    private static String escapeJson(String s) {
-        return s.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private static NbtList floatList(float a, float b, float c) {
