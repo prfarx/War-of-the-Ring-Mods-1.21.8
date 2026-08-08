@@ -63,7 +63,7 @@ public class WaystoneState extends PersistentState {
 
     // --- mutators -------------------------------------------------------------------------------
 
-    /** Adds or replaces a waystone by name, reindexing its position. Call after any state change (discovery, rename, ...). */
+    /** Adds or replaces a waystone by name, reindexing its position. Call after any state change (rename, ...). */
     public void put(Waystone waystone) {
         String key = waystone.name().toLowerCase(Locale.ROOT);
         Waystone old = byName.put(key, waystone);

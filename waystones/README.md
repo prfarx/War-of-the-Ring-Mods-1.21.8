@@ -15,12 +15,8 @@ You can rename it again later the same way.
 
 ## Traveling
 
-Right-click a named waystone to open its travel menu, and to *discover* it (players must discover a
-waystone at least once before it appears as someone else's destination). The menu only lists
-waystones that are:
-
-1. listed in `config/waystones.json` as a valid destination **from this waystone**, and
-2. already discovered **by you**.
+Right-click a named waystone to open its travel menu. The menu lists every named waystone that
+`config/waystones.json` allows as a valid destination **from this waystone**.
 
 Traveling may cost experience levels and puts you on a short cooldown, both configurable below.
 

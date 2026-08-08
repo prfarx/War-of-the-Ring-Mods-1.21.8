@@ -25,9 +25,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Lists the waystones {@code from} can currently send the player to: config connections
- * ({@link Config#destinationsFrom}) intersected with what this player has discovered. Every click is
- * intercepted, so nothing in it is a real item.
+ * Lists the waystones {@code from} can currently send the player to: the named destinations config
+ * ({@link Config#destinationsFrom}) allows from this waystone. Every click is intercepted, so nothing
+ * in it is a real item.
  */
 public final class TravelMenu extends GenericContainerScreenHandler {
 
@@ -64,8 +64,7 @@ public final class TravelMenu extends GenericContainerScreenHandler {
         List<Waystone> found = new ArrayList<>();
         for (String name : Config.get().destinationsFrom(from.name())) {
             Waystone destination = state.get(name);
-            if (destination != null && destination.named() && !destination.name().equalsIgnoreCase(from.name())
-                    && destination.isDiscoveredBy(player.getUuid())) {
+            if (destination != null && destination.named() && !destination.name().equalsIgnoreCase(from.name())) {
                 found.add(destination);
             }
         }

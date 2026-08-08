@@ -95,11 +95,7 @@ public final class WaystoneEvents {
             player.sendMessage(Text.literal("This waystone hasn't been named yet.").formatted(Formatting.RED), true);
             return ActionResult.SUCCESS;
         }
-        Waystone discovered = waystone.discover(player.getUuid());
-        if (discovered != waystone) {
-            state.put(discovered);
-        }
-        TravelMenu.open(player, discovered);
+        TravelMenu.open(player, waystone);
         return ActionResult.SUCCESS;
     }
 
@@ -136,7 +132,7 @@ public final class WaystoneEvents {
 
         var displayEntities = WaystoneStructure.place(world, anchor, skin);
         Waystone waystone = new Waystone(freshPlaceholderName(state), false, skin.id(), dimension, anchor,
-                player.getHorizontalFacing(), java.util.Set.of(), displayEntities);
+                player.getHorizontalFacing(), displayEntities);
         state.put(waystone);
 
         if (!player.getAbilities().creativeMode) {

@@ -74,12 +74,11 @@ non-serialized `(dimension, pos) -> name` index for O(1) right-click lookups, re
 Mutate only through `WaystoneState.put`/`remove` so that index stays correct, and see
 `reinforcedclaims/CLAUDE.md`'s persistence section for why maps are serialized as they are.
 
-### Teleport network is config-defined, not free discovery
+### Teleport network is config-defined
 
-Unlike the original datapack (any discovered waystone is a valid destination from any other), this
-mod layers a **directed connection graph** from config on top of per-player discovery: from waystone
-A, waystone B is only offered as a destination if config lists `A -> B` **and** the traveling player
-has discovered B. Both conditions are required — see `config/Config.java` and
+Unlike the original datapack (any waystone is a valid destination from any other), this mod uses a
+**directed connection graph** from config: from waystone A, waystone B is offered as a destination
+only if config lists `A -> B` and B is named. See `config/Config.java` and
 `teleport/TeleportService.java`.
 
 ### GUI
