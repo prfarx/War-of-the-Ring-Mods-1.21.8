@@ -87,10 +87,17 @@ public final class WaystoneSkin {
     }
 
     private static Item resolve(String id) {
-        if (id == null) {
+        if (id == null || id.isBlank()) {
             return Items.BARRIER;
         }
-        Item item = Registries.ITEM.get(Identifier.of("minecraft", id));
+        // Parse the full id so a modded block (e.g. "create:brass_block") resolves to its own
+        // namespace; a bare id (e.g. "andesite") still defaults to the "minecraft" namespace. A
+        // syntactically invalid id, or one no loaded mod provides, falls back to BARRIER.
+        Identifier identifier = Identifier.tryParse(id.trim());
+        if (identifier == null) {
+            return Items.BARRIER;
+        }
+        Item item = Registries.ITEM.get(identifier);
         return item != Items.AIR ? item : Items.BARRIER;
     }
 }

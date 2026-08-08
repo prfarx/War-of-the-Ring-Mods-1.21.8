@@ -57,7 +57,7 @@ public final class ProtectionView {
     private static final int BORDER_HEIGHT = 16;
 
     /** Floor on the gap between redraws, however much moves in between. */
-    private static final int MIN_REDRAW_TICKS = 4;
+    private static final int MIN_REDRAW_TICKS = 2;
 
     /** How far the viewer has to move vertically before the scene is rebuilt around their new height. */
     private static final int REDRAW_Y_STEP = 8;
@@ -69,7 +69,7 @@ public final class ProtectionView {
     private static final int MARKER_CLEARANCE = 4;
 
     /** Display entities one viewer may hold at once. A line costs four of them. */
-    private static final int MAX_PIECES = 4096;
+    private static final int MAX_PIECES = 8192;
 
     /** Thickness of a wireframe line. */
     private static final float LINE = 0.04f;
@@ -104,8 +104,12 @@ public final class ProtectionView {
                          float span, int color, boolean seeThrough) {
     }
 
-    /** One claim's marker: the ring height, which also caps its walls, and the segments drawn at it. */
-    private record Marker(int ceiling, List<Wireframe.Segment> segments) {
+    /**
+     * One claim's marker: its footprint half-extent (so a block change can be tested against the
+     * area the ring floats over), the ring height, which also caps its walls, and the segments
+     * drawn at it.
+     */
+    private record Marker(int size, int ceiling, List<Wireframe.Segment> segments) {
     }
 
     /**
@@ -149,9 +153,10 @@ public final class ProtectionView {
     private static final class Scene {
         final Map<Piece, Integer> sent = new HashMap<>();
         /**
-         * Markers per claim block, measured once and held for the life of the scene: measuring walks
-         * the claim's whole footprint, too costly to repeat every redraw. Re-toggle to pick up
-         * terrain built since.
+         * Markers per claim block, measured once and held until something changes underneath: measuring
+         * walks the claim's whole footprint, too costly to repeat every redraw, so it is only redone
+         * when a block change inside that footprint evicts the entry (see {@link #invalidate}). Walking
+         * around the claim never re-measures it, keeping the ring still.
          */
         final Map<BlockPos, Marker> markers = new HashMap<>();
         RegistryKey<World> dimension;
@@ -237,6 +242,10 @@ public final class ProtectionView {
      * Marks every viewer whose scene covers this position for a redraw. Called for each block change
      * on the server and wherever a protection record changes without one, so the overlay can sit
      * still until something it is actually drawing moves.
+     *
+     * <p>A change inside a claim's footprint also evicts that claim's cached ring measurement, so the
+     * next redraw re-measures the height the ring floats at over the new terrain. Only a block change
+     * does this — walking around a claim reuses the measurement and leaves the ring where it is.
      */
     public static void invalidate(ServerWorld world, BlockPos pos) {
         if (SCENES.isEmpty()) {
@@ -244,7 +253,14 @@ public final class ProtectionView {
         }
         RegistryKey<World> key = world.getRegistryKey();
         for (Scene scene : SCENES.values()) {
-            if (scene.stale || scene.window == null || !key.equals(scene.dimension)) {
+            if (scene.window == null || !key.equals(scene.dimension)) {
+                continue;
+            }
+            // A remeasure needs a redraw to take effect, even for a footprint reaching past the window.
+            if (evictMarker(scene, pos.getX(), pos.getZ())) {
+                scene.stale = true;
+            }
+            if (scene.stale) {
                 continue;
             }
             // The Y band the scan covers, plus the row of edges that band's outermost blocks share.
@@ -253,6 +269,27 @@ public final class ProtectionView {
                 scene.stale = true;
             }
         }
+    }
+
+    /**
+     * Drops the cached ring measurement for every claim whose footprint covers this column, so the
+     * next redraw re-measures each over the changed terrain. Runs on the server thread alongside the
+     * redraws that read the same map, so no synchronisation is needed. Returns whether anything went.
+     */
+    private static boolean evictMarker(Scene scene, int x, int z) {
+        boolean evicted = false;
+        Iterator<Map.Entry<BlockPos, Marker>> it = scene.markers.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<BlockPos, Marker> entry = it.next();
+            BlockPos center = entry.getKey();
+            int size = entry.getValue().size();
+            if (x >= center.getX() - size && x <= center.getX() + size
+                    && z >= center.getZ() - size && z <= center.getZ() + size) {
+                it.remove();
+                evicted = true;
+            }
+        }
+        return evicted;
     }
 
     /**
@@ -518,7 +555,7 @@ public final class ProtectionView {
         addDrop(segments, world, maxX, minZ, ringY, center.getY());
         addDrop(segments, world, minX, maxZ, ringY, center.getY());
         addDrop(segments, world, maxX, maxZ, ringY, center.getY());
-        return new Marker(ringY, segments);
+        return new Marker(size, ringY, segments);
     }
 
     /**
@@ -705,7 +742,10 @@ public final class ProtectionView {
 
         List<Piece> group = new ArrayList<>(4);
         for (Wireframe.Axis thickness : across(axis)) {
-            double shift = bias(occupied, segment, axis, thickness);
+            // A see-through line draws over terrain rather than fighting it for the depth buffer, so it
+            // needs no bias — and skipping it keeps the claim's structure a pure function of its own
+            // blocks, redrawn only when one of them changes rather than when a neighbour is built.
+            double shift = seeThrough ? 0.0 : bias(occupied, segment, axis, thickness);
             group.add(face(x, y, z, axis, thickness, false, shift, span, color, seeThrough));
             group.add(face(x, y, z, axis, thickness, true, shift, span, color, seeThrough));
         }

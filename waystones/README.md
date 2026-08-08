@@ -52,9 +52,11 @@ All under `/waystone`, all permission level 4:
   case-insensitively). `"bree": ["rivendell"]` lets travelers *at* Bree go *to* Rivendell; it does
   not by itself allow the reverse trip — list `"rivendell": ["bree"]` too for a round trip. Renaming
   a waystone in-game does not rename it in this file — update the config to match.
-- `skins` — every waystone skin, keyed by id. Each entry has `base`/`wall`/`slab` (vanilla block ids)
-  and `runeText`/`textColor` (the rune band's text and its `#RRGGBB` color). Edit an existing entry
-  to restyle that skin, or add a new key to add a new one — no code change needed.
+- `skins` — every waystone skin, keyed by id. Each entry has `base`/`wall`/`slab` (block ids) and
+  `runeText`/`textColor` (the rune band's text and its `#RRGGBB` color). A block id may be a bare
+  vanilla name (`andesite`, assumed to be in the `minecraft` namespace) or a namespaced modded block
+  (`create:brass_block`); an id no loaded mod provides falls back to a barrier. Edit an existing
+  entry to restyle that skin, or add a new key to add a new one — no code change needed.
 
 ## Credits
 

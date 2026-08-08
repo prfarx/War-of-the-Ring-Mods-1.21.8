@@ -33,9 +33,9 @@ public final class WaystoneStructure {
     /** Uniform scale applied to every display part of the structure — block_display renders true-to-size at 1x. */
     private static final float BLOCK_SCALE = 1f;
     /** How far each rune-text face sits from the structure's center column, in blocks. */
-    private static final float RUNE_TEXT_RADIUS = 0.5f;
+    private static final float RUNE_TEXT_RADIUS = 0.625f;
     /** Height (relative to {@code pos}) of the regular-block rune core and its 4 text faces. */
-    private static final float RUNE_CORE_Y = 1.25f;
+    private static final float RUNE_CORE_Y = 1.5f;
 
     private WaystoneStructure() {
     }
@@ -47,21 +47,35 @@ public final class WaystoneStructure {
     public static List<UUID> place(ServerWorld world, BlockPos pos, WaystoneSkin skin) {
         world.setBlockState(pos, Blocks.BARRIER.getDefaultState());
         world.setBlockState(pos.up(), Blocks.BARRIER.getDefaultState());
+        world.setBlockState(pos.up().up(), Blocks.BARRIER.getDefaultState());
 
         List<UUID> ids = new ArrayList<>();
 
         // Wall block, rendered as a block_display so it keeps its real wall shape rather than an item's icon model.
         BlockState wallState = Block.getBlockFromItem(skin.wallItem()).getDefaultState();
-        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.0f, 0.255f, 0.0f));
-
-        // Slab, likewise a block_display for its real slab shape.
-        BlockState slabState = Block.getBlockFromItem(skin.slabItem()).getDefaultState();
-        ids.add(spawnBlockDisplay(world, pos, slabState, BLOCK_SCALE, 0.0f, 0.0f, 0.0f));
+        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.1251f, 0.5f, 0.1251f));
+        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, -0.125f, 0.5f, 0.125f));
+        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, -0.1251f, 0.5f, -0.1251f));
+        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.125f, 0.5f, -0.125f));
 
         // Rune core: the regular block, wrapped by rune text on all 4 sides.
         BlockState baseState = Block.getBlockFromItem(skin.baseItem()).getDefaultState();
+        ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, -0.25f, 0.0f));
         ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, RUNE_CORE_Y, 0.0f));
+        ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, RUNE_CORE_Y + 0.5f, 0.0f));
         ids.addAll(spawnRuneBand(world, pos, skin));
+
+        BlockState slabState = Block.getBlockFromItem(skin.slabItem()).getDefaultState();
+        float[][] cornerSlabs = {
+                {0f, 1.1251f, 0.125f, 0.0001f},
+                {90f, 0.125f, -0.1251f, 0.0f},
+                {180f, -0.1251f, 0.875f, 0.0001f},
+                {270f, 0.875f, 1.1251f, 0.0f},
+        };
+        for (float[] slab : cornerSlabs) {
+            NbtList rotation = yThenZRotation(slab[0], 90f);
+            ids.add(spawnBlockDisplay(world, pos, slabState, BLOCK_SCALE, slab[1], RUNE_CORE_Y + 0.25f + slab[3], slab[2], rotation));
+        }
 
         return ids;
     }
@@ -79,12 +93,12 @@ public final class WaystoneStructure {
         for (float[] face : faces) {
             NbtList rotation = yAxisRotation(face[0]);
             ids.add(spawnTextDisplay(world, pos, skin.runeText, skin.textColor, BLOCK_SCALE * 2.5f,
-                    0.5f + face[1], RUNE_CORE_Y + 0.25f, 0.5f + face[2], rotation));
+                    0.5f + face[1], RUNE_CORE_Y + 0.5f, 0.5f + face[2], rotation));
         }
         return ids;
     }
 
-    /** Discards every display entity in {@code ids} and clears the two barriers. */
+    /** Discards every display entity in {@code ids} and clears the three stacked barriers. */
     public static void remove(ServerWorld world, BlockPos pos, List<UUID> ids) {
         for (UUID id : ids) {
             Entity entity = world.getEntity(id);
@@ -92,15 +106,21 @@ public final class WaystoneStructure {
                 entity.discard();
             }
         }
-        if (world.getBlockState(pos.up()).isOf(Blocks.BARRIER)) {
-            world.setBlockState(pos.up(), Blocks.AIR.getDefaultState());
-            world.setBlockState(pos, Blocks.AIR.getDefaultState());
+        for (BlockPos barrier : new BlockPos[]{pos, pos.up(), pos.up().up()}) {
+            if (world.getBlockState(barrier).isOf(Blocks.BARRIER)) {
+                world.setBlockState(barrier, Blocks.AIR.getDefaultState());
+            }
         }
     }
 
     private static UUID spawnBlockDisplay(ServerWorld world, BlockPos pos, BlockState state,
                                            float scale, float tx, float ty, float tz) {
-        NbtCompound nbt = baseNbt("minecraft:block_display", scale, tx, ty, tz, identityQuaternion());
+        return spawnBlockDisplay(world, pos, state, scale, tx, ty, tz, identityQuaternion());
+    }
+
+    private static UUID spawnBlockDisplay(ServerWorld world, BlockPos pos, BlockState state,
+                                           float scale, float tx, float ty, float tz, NbtList leftRotation) {
+        NbtCompound nbt = baseNbt("minecraft:block_display", scale, tx, ty, tz, leftRotation);
         nbt.put("block_state", NbtHelper.fromBlockState(state));
         return spawnEntity(world, pos, nbt);
     }
@@ -161,6 +181,19 @@ public final class WaystoneStructure {
     private static NbtList yAxisRotation(float degrees) {
         double half = Math.toRadians(degrees) / 2.0;
         return floatList4(0f, (float) Math.sin(half), 0f, (float) Math.cos(half));
+    }
+
+    /**
+     * A quaternion that first rolls {@code zDegrees} around the Z axis, then yaws {@code yawDegrees}
+     * around Y — i.e. the Y·Z Hamilton product, so a slab stood vertical by the z-roll then turns
+     * to face outward like its rune-text face.
+     */
+    private static NbtList yThenZRotation(float yawDegrees, float zDegrees) {
+        double hy = Math.toRadians(yawDegrees) / 2.0;
+        double hz = Math.toRadians(zDegrees) / 2.0;
+        float sy = (float) Math.sin(hy), cy = (float) Math.cos(hy);
+        float sz = (float) Math.sin(hz), cz = (float) Math.cos(hz);
+        return floatList4(sy * sz, sy * cz, cy * sz, cy * cz);
     }
 
     private static NbtList floatList4(float a, float b, float c, float d) {
