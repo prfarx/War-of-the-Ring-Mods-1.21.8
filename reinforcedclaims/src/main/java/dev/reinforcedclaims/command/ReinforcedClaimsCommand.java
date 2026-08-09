@@ -148,9 +148,9 @@ public final class ReinforcedClaimsCommand {
         if (found == null) {
             return 1;
         }
-        player.sendMessage(Text.literal("  " + found.reinforced() + " reinforced block(s), "
+        player.sendMessage(Text.literal(found.reinforced() + " reinforced block(s), "
                 + found.borderSegments() + " claim boundary line(s), "
-                + found.claims() + " claim(s) in range"
+                + found.claims() + " claim(s) in range; "
                 + found.pieces() + " display(s) rendered")
                 .formatted(Formatting.GRAY), false);
         return 1;
@@ -262,7 +262,7 @@ public final class ReinforcedClaimsCommand {
         if (requiredFaction.isBlank() || PlayerFactionData.knownFactions().contains(requiredFaction)) {
             return;
         }
-        player.sendMessage(Text.literal(requiredFaction + "currently unknown").formatted(Formatting.YELLOW), false);
+        player.sendMessage(Text.literal(requiredFaction + " is currently unknown").formatted(Formatting.YELLOW), false);
     }
 
 

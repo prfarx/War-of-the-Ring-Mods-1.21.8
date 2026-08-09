@@ -63,7 +63,7 @@ public final class FellowshipDisbandConfirmScreen {
             store.remove(fellowship.id());
             store.markDirty();
             ProtectionManager.invites(server).removeFellowship(fellowship.id());
-            ClaimManager.pruneStaleGrants(server);
+            ClaimManager.pruneStaleGrants(server, fellowship.id());
             player.sendMessage(Text.literal(fellowship.name() + " disbanded").formatted(Formatting.RED), false);
         }
 

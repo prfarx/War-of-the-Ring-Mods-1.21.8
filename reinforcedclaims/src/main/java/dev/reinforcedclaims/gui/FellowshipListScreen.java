@@ -94,9 +94,9 @@ public final class FellowshipListScreen {
                 Fellowship f = fellowships.get(index);
                 int base = row * 9;
                 inventory.setStack(base + ICON_COLUMN, icon(server, f));
-                inventory.setStack(base + PVP_COLUMN, pvpStack(f, canTogglePvp(f)));
+                inventory.setStack(base + PVP_COLUMN, pvpStack(f));
                 if (canLeave(f)) {
-                    inventory.setStack(base + ACTION_COLUMN, leaveStack(f));
+                    inventory.setStack(base + ACTION_COLUMN, leaveStack());
                 }
             }
         }
@@ -177,21 +177,18 @@ public final class FellowshipListScreen {
 
     private static ItemStack icon(MinecraftServer server, Fellowship f) {
         int memberCount = f.members().size() + 1;
-        List<Text> lore = new ArrayList<>();
-        lore.add(Menus.label(f.faction() ? "Faction" : "Fellowship", Formatting.DARK_GRAY));
-        lore.add(Menus.label(memberCount + " member(s)", Formatting.DARK_GRAY));
-        return Menus.stack(f.iconItem(), Menus.label(f.name(), Formatting.WHITE), lore);
+        return Menus.stack(f.iconItem(), Menus.label(f.name(), Formatting.WHITE),
+                List.of(Menus.kindLabel(f), Menus.label(memberCount + " member(s)", Formatting.DARK_GRAY)));
     }
 
-    private static ItemStack pvpStack(Fellowship f, boolean canTogglePvp) {
+    private static ItemStack pvpStack(Fellowship f) {
         boolean off = f.pvpOff();
         Item item = off ? Items.YELLOW_CONCRETE : Items.GRAY_CONCRETE;
         return Menus.stack(item, Menus.label("PvP " + (off ? "enabled" : "disabled"), off ? Formatting.YELLOW : Formatting.GRAY), List.of());
     }
 
-    private static ItemStack leaveStack(Fellowship f) {
-        return Menus.stack(Items.RED_CONCRETE, Menus.label("Leave", Formatting.RED),
-                List.of());
+    private static ItemStack leaveStack() {
+        return Menus.stack(Items.RED_CONCRETE, Menus.label("Leave", Formatting.RED), List.of());
     }
 
 }

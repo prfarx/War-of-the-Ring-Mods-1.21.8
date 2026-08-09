@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.reinforcedclaims.ReinforcedClaims;
 import dev.reinforcedclaims.fellowship.Role;
+import dev.reinforcedclaims.util.Enums;
 import net.minecraft.util.Uuids;
 
 import java.util.ArrayList;
@@ -23,6 +24,8 @@ public final class AccessGrant {
     private AccessGrant() {
     }
 
+    private static final InteractionType[] TYPES = InteractionType.values();
+
     /** Lenient: an unrecognised category name is dropped rather than failing the whole store's decode. */
     private static final Codec<Set<InteractionType>> ALLOWED_CODEC = Codec.STRING.listOf().xmap(
             AccessGrant::parseCategories, AccessGrant::categoryNames);
@@ -30,7 +33,7 @@ public final class AccessGrant {
     private static EnumSet<InteractionType> parseCategories(List<String> names) {
         EnumSet<InteractionType> allowed = EnumSet.noneOf(InteractionType.class);
         for (String name : names) {
-            InteractionType type = byName(name);
+            InteractionType type = Enums.byName(TYPES, name, null);
             if (type != null) {
                 allowed.add(type);
             } else {
@@ -38,15 +41,6 @@ public final class AccessGrant {
             }
         }
         return allowed;
-    }
-
-    private static InteractionType byName(String name) {
-        for (InteractionType type : InteractionType.values()) {
-            if (type.name().equals(name)) {
-                return type;
-            }
-        }
-        return null;
     }
 
     private static List<String> categoryNames(Set<InteractionType> allowed) {
@@ -108,6 +102,16 @@ public final class AccessGrant {
         public PlayerGrant withAllowed(Set<InteractionType> allowed) {
             return new PlayerGrant(player, allowed);
         }
+    }
+
+    /** Whether any grant in {@code grants} names {@code fellowshipId}, at any rank scope. */
+    public static boolean namesFellowship(List<FellowshipGrant> grants, String fellowshipId) {
+        for (FellowshipGrant g : grants) {
+            if (g.fellowship().equals(fellowshipId)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static EnumSet<InteractionType> mutableCopy(Collection<InteractionType> allowed) {

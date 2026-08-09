@@ -19,16 +19,23 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Builds and tears down a waystone's vanilla-client-compatible visual: two stacked {@code barrier}
- * blocks (for collision and as the thing a player right-clicks), topped with a wall/slab/regular-
- * block trio of {@code block_display} entities and a 4-sided rune-text band of {@code text_display}
- * entities. No custom block or item registry entry is ever involved, so a stock vanilla client
- * renders this correctly with no mod installed. See this subproject's CLAUDE.md for why entities are
- * spawned via hand-built NBT rather than direct API calls.
+ * Builds and tears down a waystone's vanilla-client-compatible visual: a column of {@link #HEIGHT}
+ * stacked {@code barrier} blocks (for collision and as the thing a player right-clicks), topped with
+ * a wall/slab/regular-block trio of {@code block_display} entities and a 4-sided rune-text band of
+ * {@code text_display} entities. No custom block or item registry entry is ever involved, so a stock
+ * vanilla client renders this correctly with no mod installed. See this subproject's CLAUDE.md for
+ * why entities are spawned via hand-built NBT rather than direct API calls.
  */
 public final class WaystoneStructure {
 
     public static final String PART_TAG = "waystones:part";
+
+    /**
+     * Barrier blocks the structure stacks upward from its stored base position. Anything resolving a
+     * waystone from a clicked or broken {@code BlockPos} has to account for all of them — see
+     * {@code WaystoneState}'s position index.
+     */
+    public static final int HEIGHT = 3;
 
     /** Uniform scale applied to every display part of the structure — block_display renders true-to-size at 1x. */
     private static final float BLOCK_SCALE = 1f;
@@ -41,28 +48,28 @@ public final class WaystoneStructure {
     }
 
     /**
-     * Places the two stacked barriers and every display entity for {@code skin} at {@code pos}.
+     * Places the stacked barriers and every display entity for {@code skin} at {@code pos}.
      * Returns the spawned entities' ids.
      */
     public static List<UUID> place(ServerWorld world, BlockPos pos, WaystoneSkin skin) {
-        world.setBlockState(pos, Blocks.BARRIER.getDefaultState());
-        world.setBlockState(pos.up(), Blocks.BARRIER.getDefaultState());
-        world.setBlockState(pos.up().up(), Blocks.BARRIER.getDefaultState());
+        for (int y = 0; y < HEIGHT; y++) {
+            world.setBlockState(pos.up(y), Blocks.BARRIER.getDefaultState());
+        }
 
         List<UUID> ids = new ArrayList<>();
 
         // Wall block, rendered as a block_display so it keeps its real wall shape rather than an item's icon model.
         BlockState wallState = Block.getBlockFromItem(skin.wallItem()).getDefaultState();
-        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.1251f, 0.5f, 0.1251f));
-        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, -0.125f, 0.5f, 0.125f));
-        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, -0.1251f, 0.5f, -0.1251f));
-        ids.add(spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.125f, 0.5f, -0.125f));
+        addPart(ids, spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.1251f, 0.5f, 0.1251f));
+        addPart(ids, spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, -0.125f, 0.5f, 0.125f));
+        addPart(ids, spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, -0.1251f, 0.5f, -0.1251f));
+        addPart(ids, spawnBlockDisplay(world, pos, wallState, BLOCK_SCALE, 0.125f, 0.5f, -0.125f));
 
         // Rune core: the regular block, wrapped by rune text on all 4 sides.
         BlockState baseState = Block.getBlockFromItem(skin.baseItem()).getDefaultState();
-        ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, -0.25f, 0.0f));
-        ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, RUNE_CORE_Y, 0.0f));
-        ids.add(spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, RUNE_CORE_Y + 0.5f, 0.0f));
+        addPart(ids, spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, -0.25f, 0.0f));
+        addPart(ids, spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, RUNE_CORE_Y, 0.0f));
+        addPart(ids, spawnBlockDisplay(world, pos, baseState, BLOCK_SCALE, 0.0f, RUNE_CORE_Y + 0.5f, 0.0f));
         ids.addAll(spawnRuneBand(world, pos, skin));
 
         BlockState slabState = Block.getBlockFromItem(skin.slabItem()).getDefaultState();
@@ -74,10 +81,20 @@ public final class WaystoneStructure {
         };
         for (float[] slab : cornerSlabs) {
             NbtList rotation = yThenZRotation(slab[0], 90f);
-            ids.add(spawnBlockDisplay(world, pos, slabState, BLOCK_SCALE, slab[1], RUNE_CORE_Y + 0.25f + slab[3], slab[2], rotation));
+            addPart(ids, spawnBlockDisplay(world, pos, slabState, BLOCK_SCALE, slab[1], RUNE_CORE_Y + 0.25f + slab[3], slab[2], rotation));
         }
 
         return ids;
+    }
+
+    /**
+     * Records a spawned part, skipping one that didn't spawn. The list is persisted through
+     * {@code Waystone.displayEntities}, whose codec would reject a null.
+     */
+    private static void addPart(List<UUID> ids, UUID id) {
+        if (id != null) {
+            ids.add(id);
+        }
     }
 
     /** The 4 rune-text faces wrapped around the rune core, facing north/east/south/west. */
@@ -92,13 +109,13 @@ public final class WaystoneStructure {
         };
         for (float[] face : faces) {
             NbtList rotation = yAxisRotation(face[0]);
-            ids.add(spawnTextDisplay(world, pos, skin.runeText, skin.textColor, BLOCK_SCALE * 2.5f,
+            addPart(ids, spawnTextDisplay(world, pos, skin.runeText, skin.textColor, BLOCK_SCALE * 2.5f,
                     0.5f + face[1], RUNE_CORE_Y + 0.5f, 0.5f + face[2], rotation));
         }
         return ids;
     }
 
-    /** Discards every display entity in {@code ids} and clears the three stacked barriers. */
+    /** Discards every display entity in {@code ids} and clears the stacked barriers. */
     public static void remove(ServerWorld world, BlockPos pos, List<UUID> ids) {
         for (UUID id : ids) {
             Entity entity = world.getEntity(id);
@@ -106,7 +123,8 @@ public final class WaystoneStructure {
                 entity.discard();
             }
         }
-        for (BlockPos barrier : new BlockPos[]{pos, pos.up(), pos.up().up()}) {
+        for (int y = 0; y < HEIGHT; y++) {
+            BlockPos barrier = pos.up(y);
             if (world.getBlockState(barrier).isOf(Blocks.BARRIER)) {
                 world.setBlockState(barrier, Blocks.AIR.getDefaultState());
             }
@@ -156,13 +174,14 @@ public final class WaystoneStructure {
         return nbt;
     }
 
+    /** Null when the entity type id doesn't resolve, so a bad skin loses one part rather than the placement. */
     private static UUID spawnEntity(ServerWorld world, BlockPos pos, NbtCompound nbt) {
         Entity entity = EntityType.loadEntityWithPassengers(nbt, world, SpawnReason.TRIGGERED, e -> {
             e.refreshPositionAndAngles(pos.getX(), pos.getY(), pos.getZ(), 0f, 0f);
             world.spawnEntity(e);
             return e;
         });
-        return entity.getUuid();
+        return entity == null ? null : entity.getUuid();
     }
 
     private static NbtList floatList(float a, float b, float c) {

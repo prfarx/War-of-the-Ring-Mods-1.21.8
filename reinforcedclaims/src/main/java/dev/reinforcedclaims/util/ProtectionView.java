@@ -6,7 +6,12 @@ import dev.reinforcedclaims.config.Config;
 import dev.reinforcedclaims.protection.ProtectionManager;
 import dev.reinforcedclaims.reinforcement.Reinforcement;
 import dev.reinforcedclaims.reinforcement.ReinforcementState;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import net.minecraft.block.BlockState;
 import net.minecraft.network.listener.ClientPlayPacketListener;
 import net.minecraft.network.packet.Packet;
@@ -19,10 +24,10 @@ import net.minecraft.util.math.ChunkPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.Heightmap;
 import net.minecraft.world.World;
+import net.minecraft.world.chunk.ChunkSection;
 import net.minecraft.world.chunk.WorldChunk;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -151,7 +156,8 @@ public final class ProtectionView {
 
     /** What one viewer's client currently holds. */
     private static final class Scene {
-        final Map<Piece, Integer> sent = new HashMap<>();
+        /** Piece → the network id it went out under. Unboxed: this holds up to {@link #MAX_PIECES}. */
+        final Object2IntOpenHashMap<Piece> sent = new Object2IntOpenHashMap<>();
         /**
          * Markers per claim block, measured once and held until something changes underneath: measuring
          * walks the claim's whole footprint, too costly to repeat every redraw, so it is only redone
@@ -356,17 +362,17 @@ public final class ProtectionView {
         // so nothing flickers.
         List<Packet<? super ClientPlayPacketListener>> batch = new ArrayList<>();
 
-        List<Integer> gone = new ArrayList<>();
-        Iterator<Map.Entry<Piece, Integer>> it = scene.sent.entrySet().iterator();
+        IntArrayList gone = new IntArrayList();
+        ObjectIterator<Object2IntMap.Entry<Piece>> it = scene.sent.object2IntEntrySet().fastIterator();
         while (it.hasNext()) {
-            Map.Entry<Piece, Integer> entry = it.next();
+            Object2IntMap.Entry<Piece> entry = it.next();
             if (!target.contains(entry.getKey())) {
-                gone.add(entry.getValue());
+                gone.add(entry.getIntValue());
                 it.remove();
             }
         }
         if (!gone.isEmpty()) {
-            batch.add(Displays.destroyPacket(ids(gone)));
+            batch.add(Displays.destroyPacket(gone.toIntArray()));
         }
 
         for (Piece piece : target) {
@@ -387,7 +393,7 @@ public final class ProtectionView {
 
     private static void clearScene(ServerPlayerEntity viewer, Scene scene) {
         if (!scene.sent.isEmpty()) {
-            Displays.sendBundled(viewer, List.of(Displays.destroyPacket(ids(scene.sent.values()))));
+            Displays.sendBundled(viewer, List.of(Displays.destroyPacket(scene.sent.values().toIntArray())));
         }
         scene.sent.clear();
     }
@@ -434,17 +440,24 @@ public final class ProtectionView {
         Set<BlockPos> marked = new HashSet<>();
         for (int cx = window.minChunkX(); cx <= window.maxChunkX(); cx++) {
             for (int cz = window.minChunkZ(); cz <= window.maxChunkZ(); cz++) {
-                for (BlockPos pos : store.inChunk(cx, cz)) {
-                    if (pos.getY() < minY || pos.getY() > maxY) {
+                LongIterator positions = store.inChunk(cx, cz).iterator();
+                while (positions.hasNext()) {
+                    // Packed throughout: only a position that survives the height band and the
+                    // enclosure test is worth turning into a BlockPos for the outline set.
+                    long packed = positions.nextLong();
+                    int y = BlockPos.unpackLongY(packed);
+                    if (y < minY || y > maxY) {
                         continue;
                     }
-                    Reinforcement record = store.get(pos);
+                    Reinforcement record = store.get(packed);
                     if (record == null || !record.isExplicit()) {
                         continue;
                     }
                     build.reinforced++;
-                    if (!enclosed(pos, occupied)) {
-                        marked.add(pos);
+                    int x = BlockPos.unpackLongX(packed);
+                    int z = BlockPos.unpackLongZ(packed);
+                    if (!enclosed(x, y, z, occupied)) {
+                        marked.add(new BlockPos(x, y, z));
                     }
                 }
             }
@@ -858,6 +871,12 @@ public final class ProtectionView {
             return chunkAt(x >> 4, z >> 4) != null;
         }
 
+        /**
+         * Reads down to the chunk section rather than through {@link WorldChunk#getBlockState}: the
+         * boundary scan walks a whole Y column per (x, z), so the section resolves once for sixteen
+         * of these and an all-air one answers without touching a palette at all. That scan is the
+         * single most expensive thing a redraw does — see {@link BorderWireframe}.
+         */
         private boolean compute(int x, int y, int z) {
             if (world.isOutOfHeightLimit(y)) {
                 return false;
@@ -866,9 +885,21 @@ public final class ProtectionView {
             if (loaded == null) {
                 return false;
             }
+            int index = loaded.getSectionIndex(y);
+            ChunkSection[] sections = loaded.getSectionArray();
+            if (index < 0 || index >= sections.length) {
+                return false;
+            }
+            ChunkSection section = sections[index];
+            if (section == null || section.isEmpty()) {
+                return false;
+            }
+            BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
+            if (state.isAir()) {
+                return false;
+            }
             probe.set(x, y, z);
-            BlockState state = loaded.getBlockState(probe);
-            return !state.isAir() && state.isFullCube(world, probe);
+            return state.isFullCube(world, probe);
         }
 
         /** Caches the last chunk, since the scans walk in runs along one axis. */
@@ -885,22 +916,10 @@ public final class ProtectionView {
     // --- helpers --------------------------------------------------------------------------------
 
     /** Six solid neighbours: nothing of this block is visible, so it's not worth an outline. */
-    private static boolean enclosed(BlockPos pos, Wireframe.Occupancy occupied) {
-        int x = pos.getX();
-        int y = pos.getY();
-        int z = pos.getZ();
+    private static boolean enclosed(int x, int y, int z, Wireframe.Occupancy occupied) {
         return occupied.at(x - 1, y, z) && occupied.at(x + 1, y, z)
                 && occupied.at(x, y - 1, z) && occupied.at(x, y + 1, z)
                 && occupied.at(x, y, z - 1) && occupied.at(x, y, z + 1);
-    }
-
-    private static int[] ids(Collection<Integer> values) {
-        int[] out = new int[values.size()];
-        int i = 0;
-        for (int id : values) {
-            out[i++] = id;
-        }
-        return out;
     }
 
 }

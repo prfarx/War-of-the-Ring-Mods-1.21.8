@@ -1,6 +1,9 @@
 package dev.reinforcedclaims.fellowship;
 
 import com.mojang.serialization.Codec;
+import dev.reinforcedclaims.util.Enums;
+
+import java.util.List;
 
 /**
  * A fellowship member's rank, in descending order of privilege. The creator always holds the top
@@ -13,31 +16,22 @@ import com.mojang.serialization.Codec;
 public enum Role {
     ADMINISTRATOR, OWNER, GUIDE, MEMBER, GUEST;
 
-    /** Lenient: an unreadable rank falls back to {@link #GUEST} rather than failing the whole store's decode. */
-    public static final Codec<Role> CODEC = Codec.STRING.xmap(Role::byName, Enum::name);
+    private static final Role[] VALUES = values();
+    private static final List<Role> FACTION_SCOPES = List.of(GUEST, MEMBER, GUIDE, OWNER, ADMINISTRATOR);
+    private static final List<Role> FELLOWSHIP_SCOPES = List.of(GUEST, MEMBER, GUIDE, OWNER);
 
-    private static Role byName(String name) {
-        for (Role role : values()) {
-            if (role.name().equals(name)) {
-                return role;
-            }
-        }
-        return GUEST;
-    }
+    /** Lenient: an unreadable rank falls back to {@link #GUEST} rather than failing the whole store's decode. */
+    public static final Codec<Role> CODEC = Enums.lenientCodec(VALUES, GUEST);
 
     /** Whether this rank satisfies a grant that reaches down to {@code minimum}. Higher ranks are included too. */
     public boolean atLeast(Role minimum) {
         return ordinal() <= minimum.ordinal();
     }
 
-
     /** The rank scopes an access grant may take, widest first. ADMINISTRATOR is only offered in a faction. */
-    public static Role[] grantScopes(boolean faction) {
-        return faction
-                ? new Role[]{GUEST, MEMBER, GUIDE, OWNER, ADMINISTRATOR}
-                : new Role[]{GUEST, MEMBER, GUIDE, OWNER};
+    public static List<Role> grantScopes(boolean faction) {
+        return faction ? FACTION_SCOPES : FELLOWSHIP_SCOPES;
     }
-
 
     public boolean canInvite() {
         return this == ADMINISTRATOR || this == OWNER || this == GUIDE;
@@ -81,12 +75,12 @@ public enum Role {
 
     /** The role {@code target} becomes after one promotion step. Only meaningful when {@link #canPromote}. */
     public static Role promoted(Role target) {
-        return values()[target.ordinal() - 1];
+        return VALUES[target.ordinal() - 1];
     }
 
     /** The role {@code target} becomes after one demotion step, or null when that should be a kick instead. */
     public static Role demoted(Role target) {
-        return target == GUEST ? null : values()[target.ordinal() + 1];
+        return target == GUEST ? null : VALUES[target.ordinal() + 1];
     }
 
     /** The display name of this rank; the top member role reads as "Leader" inside a faction. */

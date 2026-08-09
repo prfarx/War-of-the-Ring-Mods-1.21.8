@@ -85,7 +85,7 @@ public final class ClaimManageScreen {
         }
         ClaimState.Claim claim = ClaimManager.getState(target.world()).get(target.pos());
         String name = claim == null ? "" : claim.name();
-        return Text.literal(name.isBlank() ? "Manage Claim" : "Manage " + name + "")
+        return Text.literal(name.isBlank() ? "Manage Claim" : "Manage " + name)
                 .formatted(Formatting.DARK_GRAY);
     }
 
@@ -145,8 +145,12 @@ public final class ClaimManageScreen {
             List<Row> list = new ArrayList<>();
             for (FellowshipGrant g : target.fellowshipGrants()) {
                 Fellowship granted = fellowships.get(g.fellowship());
-                list.add(new Row(true, g.fellowship(), g.minRole(),
-                        g.scopeLabel(granted.name(), granted.faction()), null, null, g.allowed()));
+                // A grant can outlive its fellowship: pruning only reaches loaded chunks, so a
+                // disband elsewhere leaves this row pointing at nothing until the chunk cycles.
+                String label = granted != null
+                        ? g.scopeLabel(granted.name(), granted.faction())
+                        : g.fellowship();
+                list.add(new Row(true, g.fellowship(), g.minRole(), label, null, null, g.allowed()));
             }
             for (PlayerGrant g : target.playerGrants()) {
                 list.add(new Row(false, null, null, null, g.player(),
@@ -183,7 +187,7 @@ public final class ClaimManageScreen {
                     inventory.setStack(base + 1 + c, categoryStack(CATEGORY_COLUMNS[c], r.allowed().contains(CATEGORY_COLUMNS[c])));
                 }
                 inventory.setStack(base + REVOKE_COLUMN, Menus.stack(Items.BARRIER, Menus.label("Revoke", Formatting.RED),
-                        List.of(Menus.label("Revoke " + r.fellowshipName() + " permissions", Formatting.DARK_GRAY))));
+                        List.of(Menus.label("Revoke " + granteeName(r) + " permissions", Formatting.DARK_GRAY))));
             }
         }
 
@@ -261,7 +265,7 @@ public final class ClaimManageScreen {
             Fellowship f = ProtectionManager.fellowships(player.getServer()).get(r.fellowshipId());
             Role next = r.minRole();
             // Skip ranks this fellowship can't hold, and any already taken by another grant.
-            for (int step = 0; step < Role.values().length; step++) {
+            for (int step = 0; step < Role.grantScopes(f != null && f.faction()).size(); step++) {
                 next = nextRank(next, f != null && f.faction());
                 Role candidate = next;
                 boolean taken = target.fellowshipGrants().stream()
@@ -276,13 +280,9 @@ public final class ClaimManageScreen {
 
         /** GUEST (the whole fellowship) → MEMBER → GUIDE → OWNER → [ADMINISTRATOR] → back round. */
         private static Role nextRank(Role current, boolean faction) {
-            Role[] ladder = Role.grantScopes(faction);
-            for (int i = 0; i < ladder.length; i++) {
-                if (ladder[i] == current) {
-                    return ladder[(i + 1) % ladder.length];
-                }
-            }
-            return Role.GUEST;
+            List<Role> ladder = Role.grantScopes(faction);
+            int i = ladder.indexOf(current);
+            return i < 0 ? Role.GUEST : ladder.get((i + 1) % ladder.size());
         }
 
         /** Closes the menu once the player walks out of the reach that let them open it. */
@@ -342,13 +342,22 @@ public final class ClaimManageScreen {
 
     // --- menu items ------------------------------------------------------------------------------
 
+    /** How a row's grantee reads in a button's lore, whichever kind of grantee it is. */
+    private static String granteeName(Row r) {
+        if (r.fellowship()) {
+            return r.fellowshipName();
+        }
+        return r.playerName() != null ? r.playerName() : "this player";
+    }
+
     private static ItemStack icon(MinecraftServer server, Row r) {
         if (r.fellowship()) {
             Fellowship fellowship = ProtectionManager.fellowships(server).get(r.fellowshipId());
             Item item = fellowship != null ? fellowship.iconItem() : Items.SHIELD;
             boolean faction = fellowship != null && fellowship.faction();
             List<Text> lore = new ArrayList<>();
-            lore.add(Menus.label(faction ? "Faction" : "Fellowship", Formatting.DARK_GRAY));
+            lore.add(fellowship != null ? Menus.kindLabel(fellowship)
+                    : Menus.label("Fellowship", Formatting.DARK_GRAY));
             if (r.minRole() != Role.GUEST) {
                 lore.add(Menus.label("Restricted to " + r.minRole().label(faction) + "+", Formatting.DARK_GRAY));
             }

@@ -38,8 +38,14 @@ import net.minecraft.util.math.ChunkPos;
 import net.minecraft.world.World;
 import net.minecraft.world.chunk.WorldChunk;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongList;
+import it.unimi.dsi.fastutil.objects.ObjectIterator;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.EnumSet;
@@ -67,8 +73,6 @@ public final class ClaimManager {
     }
 
     private static final Map<SnitchKey, Set<UUID>> INSIDE = new ConcurrentHashMap<>();
-    private static final long LOG_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000;
-    private static final int LOG_CAP = 200;
 
     /** Chunks processed per tick by {@code /clm validate all}. */
     private static final int SWEEP_CHUNKS_PER_TICK = 8;
@@ -82,8 +86,8 @@ public final class ClaimManager {
     }
 
     /** Whether {@code id} is in the grant's fellowship, at the rank the grant requires. */
-    private static boolean grantApplies(MinecraftServer server, FellowshipGrant grant, UUID id) {
-        Fellowship f = ProtectionManager.fellowships(server).get(grant.fellowship());
+    private static boolean grantApplies(FellowshipState fellowships, FellowshipGrant grant, UUID id) {
+        Fellowship f = fellowships.get(grant.fellowship());
         return f != null && grant.covers(f.roleOf(id));
     }
 
@@ -91,17 +95,24 @@ public final class ClaimManager {
         return owner.equals(id) || ProtectionModes.isBypassing(id);
     }
 
-    private static String posKey(BlockPos pos) {
-        return Long.toString(pos.asLong());
+    /**
+     * A refusal that deliberately carries no message: naming what stopped the caller would leak
+     * whether a claim, a fellowship or somebody else's open editor exists. {@link Players#sendIfPresent}
+     * drops it rather than sending an empty line.
+     */
+    private static Text silent() {
+        return Text.literal("");
     }
 
     // --- geometry -------------------------------------------------------------------------------
 
-    private static boolean inSquare(BlockPos center, String tier, int x, int z) {
-        int size = Config.get().tierSize(tier);
-        if (size < 0) {
-            return false;
-        }
+    /** True if {@code claim}'s square covers {@code (x, z)}; false once config has dropped its tier. */
+    private static boolean covers(BlockPos center, ClaimState.Claim claim, int x, int z) {
+        Config.Tier tier = Config.get().tier(claim.tier());
+        return tier != null && inSquare(center, tier.size, x, z);
+    }
+
+    private static boolean inSquare(BlockPos center, int size, int x, int z) {
         return Math.abs(x - center.getX()) <= size && Math.abs(z - center.getZ()) <= size;
     }
 
@@ -113,7 +124,7 @@ public final class ClaimManager {
                 ReinforcedClaims.LOGGER.warn("Claim chunk index references a missing record at {}", b);
                 continue;
             }
-            if (inSquare(b, claim.tier(), pos.getX(), pos.getZ())) {
+            if (covers(b, claim, pos.getX(), pos.getZ())) {
                 return true;
             }
         }
@@ -125,12 +136,18 @@ public final class ClaimManager {
      * already cover {@code from}. Used by the piston and dispenser mixins.
      */
     public static boolean crossesIntoClaim(ClaimState state, BlockPos from, BlockPos to) {
+        Config config = Config.get();
         for (BlockPos b : state.candidatesAt(to.getX(), to.getZ())) {
             ClaimState.Claim claim = state.get(b);
-            if (claim == null || !inSquare(b, claim.tier(), to.getX(), to.getZ())) {
+            if (claim == null) {
                 continue;
             }
-            if (!inSquare(b, claim.tier(), from.getX(), from.getZ())) {
+            // One tier lookup for both ends: the same claim decides whether each is inside it.
+            Config.Tier tier = config.tier(claim.tier());
+            if (tier == null || !inSquare(b, tier.size, to.getX(), to.getZ())) {
+                continue;
+            }
+            if (!inSquare(b, tier.size, from.getX(), from.getZ())) {
                 return true;
             }
         }
@@ -153,7 +170,7 @@ public final class ClaimManager {
         List<BlockPos> covering = new ArrayList<>();
         for (BlockPos b : state.candidatesAt(pos.getX(), pos.getZ())) {
             ClaimState.Claim claim = state.get(b);
-            if (claim != null && inSquare(b, claim.tier(), pos.getX(), pos.getZ())) {
+            if (claim != null && covers(b, claim, pos.getX(), pos.getZ())) {
                 covering.add(b);
             }
         }
@@ -233,10 +250,10 @@ public final class ClaimManager {
      * True if a grant on these lists reaches {@code id}. A null {@code type} matches a grantee
      * however few categories they hold, for "is this player listed at all".
      */
-    private static boolean granted(MinecraftServer server, List<FellowshipGrant> fellowshipGrants,
+    private static boolean granted(FellowshipState fellowships, List<FellowshipGrant> fellowshipGrants,
                                    List<PlayerGrant> playerGrants, UUID id, InteractionType type) {
         for (FellowshipGrant g : fellowshipGrants) {
-            if ((type == null || g.allowed().contains(type)) && grantApplies(server, g, id)) {
+            if ((type == null || g.allowed().contains(type)) && grantApplies(fellowships, g, id)) {
                 return true;
             }
         }
@@ -249,7 +266,7 @@ public final class ClaimManager {
     }
 
     /** True if {@code id} holds every {@link InteractionType} on the claim, required to reinforce or overlap inside it. */
-    private static boolean canAdminister(MinecraftServer server, ClaimState.Claim c, UUID id) {
+    private static boolean canAdminister(FellowshipState fellowships, ClaimState.Claim c, UUID id) {
         if (c == null) {
             return false;
         }
@@ -258,7 +275,7 @@ public final class ClaimManager {
         }
         EnumSet<InteractionType> held = EnumSet.noneOf(InteractionType.class);
         for (FellowshipGrant g : c.fellowshipGrants()) {
-            if (!g.allowed().isEmpty() && grantApplies(server, g, id)) {
+            if (!g.allowed().isEmpty() && grantApplies(fellowships, g, id)) {
                 held.addAll(g.allowed());
             }
         }
@@ -280,14 +297,22 @@ public final class ClaimManager {
         Reinforcement rec = ProtectionManager.reinforcements(world).get(pos);
         if (rec != null && rec.isExplicit()) {
             return rec.owner().get().equals(id)
-                    || granted(server, rec.fellowshipGrants(), rec.playerGrants(), id, type);
+                    || granted(ProtectionManager.fellowships(server), rec.fellowshipGrants(),
+                            rec.playerGrants(), id, type);
         }
         ClaimState state = getState(world);
-        for (BlockPos b : state.candidatesAt(pos.getX(), pos.getZ())) {
+        Set<BlockPos> candidates = state.candidatesAt(pos.getX(), pos.getZ());
+        if (candidates.isEmpty()) {
+            // The common case by a wide margin: nothing indexed near this block, so nothing to check
+            // and no reason to go and resolve the fellowship store.
+            return true;
+        }
+        FellowshipState fellowships = ProtectionManager.fellowships(server);
+        for (BlockPos b : candidates) {
             ClaimState.Claim claim = state.get(b);
-            if (claim != null && inSquare(b, claim.tier(), pos.getX(), pos.getZ())
+            if (claim != null && covers(b, claim, pos.getX(), pos.getZ())
                     && !claim.owner().equals(id)
-                    && !granted(server, claim.fellowshipGrants(), claim.playerGrants(), id, type)) {
+                    && !granted(fellowships, claim.fellowshipGrants(), claim.playerGrants(), id, type)) {
                 return false;
             }
         }
@@ -310,17 +335,22 @@ public final class ClaimManager {
      */
     public static int claimDefaultHealth(ServerWorld world, BlockPos pos) {
         ClaimState state = getState(world);
+        Config config = Config.get();
         int best = 0;
         for (BlockPos b : state.candidatesAt(pos.getX(), pos.getZ())) {
             ClaimState.Claim claim = state.get(b);
-            if (claim == null || !inSquare(b, claim.tier(), pos.getX(), pos.getZ())) {
+            if (claim == null) {
                 continue;
             }
-            int d = Config.get().tierDefaultHealth(claim.tier());
-            if (Reinforcement.isInfinite(d)) {
+            // One tier lookup for both the square and the HP it carries.
+            Config.Tier tier = config.tier(claim.tier());
+            if (tier == null || !inSquare(b, tier.size, pos.getX(), pos.getZ())) {
+                continue;
+            }
+            if (Reinforcement.isInfinite(tier.defaultHealth)) {
                 return Reinforcement.INFINITE;
             }
-            best = Math.max(best, d);
+            best = Math.max(best, tier.defaultHealth);
         }
         return best;
     }
@@ -346,39 +376,97 @@ public final class ClaimManager {
         }
     }
 
-    /** Break handler. Chips HP (explicit record, or a claim's default) and cancels until zero. */
-    public static boolean onBreakAttempt(ServerWorld world, BlockPos pos, ServerPlayerEntity player) {
-        ReinforcementState store = ProtectionManager.reinforcements(world);
-        // Resolved before anything breaks: once the block is gone, so is the object's shape.
-        List<BlockPos> parts = MultiBlock.parts(world, pos);
-        if (canInteract(world, pos, player, InteractionType.PLACE_BREAK)) {
-            removeParts(store, parts);
-            return true;
-        }
+    /** What one hit on a block's protection did to it. */
+    private enum Chip {
+        /** No reinforcement and no claim HP here: the block is not protected at all. */
+        UNPROTECTED,
+        /** Protected and unbreakable; nothing was written. */
+        INFINITE,
+        /** HP came down but the block survives. */
+        DAMAGED,
+        /** The last point went; the records are already gone, but the block itself is still standing. */
+        BROKEN
+    }
+
+    /**
+     * Takes a point of HP off whatever protects {@code pos} — an existing record, or a covering
+     * claim's default materialized here as a base record so the chip can persist — and reports what
+     * that did. Shared by the break and arrow paths, which differ only in how they answer each
+     * outcome. Feedback for {@link Chip#DAMAGED} is sent here, being identical either way.
+     */
+    private static Chip chip(ServerWorld world, BlockPos pos, ReinforcementState store, PlayerEntity actor) {
         Reinforcement current = store.get(pos);
-        boolean infinite;
-        if (current != null) {
-            infinite = current.isInfinite();
-        } else {
+        if (current == null) {
             int hp = claimDefaultHealth(world, pos);
-            infinite = Reinforcement.isInfinite(hp);
-            if (!infinite) {
-                current = new Reinforcement(Optional.empty(), List.of(), List.of(), hp, hp);
+            if (hp == 0) {
+                return Chip.UNPROTECTED;
             }
+            if (Reinforcement.isInfinite(hp)) {
+                return Chip.INFINITE;
+            }
+            current = new Reinforcement(Optional.empty(), List.of(), List.of(), hp, hp);
+        } else if (current.isInfinite()) {
+            return Chip.INFINITE;
         }
-        if (infinite) {
-            player.sendMessage(Text.literal("This area is claimed").formatted(Formatting.RED), true);
-            return false;
-        }
+        // Resolved while the object is still whole, in case this hit finishes it off.
+        List<BlockPos> parts = MultiBlock.parts(world, pos);
         Reinforcement damaged = current.damaged(1);
         if (damaged.isDepleted()) {
             removeParts(store, parts);
-            return true;
+            return Chip.BROKEN;
         }
         putParts(store, parts, damaged);
-        player.getMainHandStack().postMine(world, world.getBlockState(pos), pos, player);
-        player.sendMessage(Text.literal(damaged.healthString()).formatted(Formatting.RED), true);
-        return false;
+        actor.sendMessage(Text.literal(damaged.healthString()).formatted(Formatting.RED), true);
+        return Chip.DAMAGED;
+    }
+
+    /** Break handler. Chips HP (explicit record, or a claim's default) and cancels until zero. */
+    public static boolean onBreakAttempt(ServerWorld world, BlockPos pos, ServerPlayerEntity player) {
+        ReinforcementState store = ProtectionManager.reinforcements(world);
+        if (canInteract(world, pos, player, InteractionType.PLACE_BREAK)) {
+            // Resolved before anything breaks: once the block is gone, so is the object's shape.
+            removeParts(store, MultiBlock.parts(world, pos));
+            return true;
+        }
+        return switch (chip(world, pos, store, player)) {
+            case UNPROTECTED -> {
+                removeParts(store, MultiBlock.parts(world, pos));
+                yield true;
+            }
+            case BROKEN -> true;
+            case INFINITE -> {
+                player.sendMessage(Text.literal("This area is claimed").formatted(Formatting.RED), true);
+                yield false;
+            }
+            case DAMAGED -> {
+                player.getMainHandStack().postMine(world, world.getBlockState(pos), pos, player);
+                yield false;
+            }
+        };
+    }
+
+    /**
+     * A player's arrow struck the block at {@code pos}. Chips its HP like a break attempt and breaks
+     * the block once depleted. Only a player {@code shooter} sieges a block; stray mob or dispenser
+     * fire, or a shooter already allowed to build here, is left alone. Returns true when the block is
+     * protected, so the caller consumes the arrow.
+     */
+    public static boolean onProjectileHit(ServerWorld world, BlockPos pos, PlayerEntity shooter) {
+        if (shooter == null || canInteract(world, pos, shooter, InteractionType.PLACE_BREAK)) {
+            return false;
+        }
+        ReinforcementState store = ProtectionManager.reinforcements(world);
+        return switch (chip(world, pos, store, shooter)) {
+            case UNPROTECTED -> false;
+            // Protected and unbreakable: the arrow is stopped but does no damage.
+            case INFINITE, DAMAGED -> true;
+            case BROKEN -> {
+                world.breakBlock(pos, true);
+                // No PlayerBlockBreakEvents.AFTER fires for this break, so tear the claim down directly.
+                onBlockBroken(world, pos);
+                yield true;
+            }
+        };
     }
 
     // --- reinforcement (anywhere) -----------------------------------------------------------------
@@ -403,9 +491,13 @@ public final class ClaimManager {
             return false;
         }
         ClaimState state = getState(world);
-        MinecraftServer server = world.getServer();
-        for (BlockPos b : coveringClaims(state, pos)) {
-            if (!canAdminister(server, state.get(b), id)) {
+        List<BlockPos> covering = coveringClaims(state, pos);
+        if (covering.isEmpty()) {
+            return false;
+        }
+        FellowshipState fellowships = ProtectionManager.fellowships(world.getServer());
+        for (BlockPos b : covering) {
+            if (!canAdminister(fellowships, state.get(b), id)) {
                 return true;
             }
         }
@@ -426,9 +518,9 @@ public final class ClaimManager {
         if (covering.isEmpty()) {
             return new Reinforcement(Optional.of(id), List.of(), List.of(), hp, hp);
         }
-        MinecraftServer server = world.getServer();
+        FellowshipState fellowships = ProtectionManager.fellowships(world.getServer());
         for (BlockPos b : covering) {
-            if (!canAdminister(server, state.get(b), id)) {
+            if (!canAdminister(fellowships, state.get(b), id)) {
                 player.sendMessage(needsFullClaimAccess(), true);
                 return null;
             }
@@ -562,9 +654,9 @@ public final class ClaimManager {
         List<PlayerGrant> playerGrants = List.of();
         List<BlockPos> overlapping = ProtectionModes.isBypassing(id) ? List.of() : overlappingClaims(state, pos, tier);
         if (!overlapping.isEmpty()) {
-            MinecraftServer server = world.getServer();
+            FellowshipState fellowships = ProtectionManager.fellowships(world.getServer());
             for (BlockPos b : overlapping) {
-                if (!canAdminister(server, state.get(b), id)) {
+                if (!canAdminister(fellowships, state.get(b), id)) {
                     player.sendMessage(Text.literal("Insufficient permissions")
                             .formatted(Formatting.RED), true);
                     return;
@@ -602,14 +694,14 @@ public final class ClaimManager {
         ClaimState state = getState(world);
         ClaimState.Claim claim = state.get(claimPos);
         if (claim == null) {
-            return Text.literal("");
+            return silent();
         }
         if (!ownerOrBypass(claim.owner(), player.getUuid())) {
-            return Text.literal("Insufficient permissions").formatted(Formatting.RED);
+            return notYours();
         }
         state.put(claimPos, claim.withName(name));
         state.markDirty();
-        return Text.literal("");
+        return silent();
     }
 
     /** Whether {@code id} may rename the claim at {@code claimPos}: owner, or bypass. */
@@ -639,7 +731,7 @@ public final class ClaimManager {
         if (state.remove(claimBlockPos) == null) {
             return false;
         }
-        state.logs.remove(posKey(claimBlockPos));
+        state.clearLogs(claimBlockPos);
         INSIDE.remove(new SnitchKey(world.getRegistryKey(), claimBlockPos.toImmutable()));
         state.markDirty();
         return true;
@@ -867,7 +959,7 @@ public final class ClaimManager {
                 ClaimState state = getState(world);
                 ClaimState.Claim claim = state.get(key.pos());
                 if (claim != null && claim.snitch()) {
-                    appendLog(state, posKey(key.pos()), LogEntry.now(LogEntry.Type.EXIT, name));
+                    state.appendLog(key.pos(), LogEntry.now(LogEntry.Type.EXIT, name));
                     notifyClaim(server, claim, name + " left " + claim.territoryPhrase());
                     state.markDirty();
                 }
@@ -978,32 +1070,77 @@ public final class ClaimManager {
                 pruneClaim(claims, fellowships, pos);
             }
         }
-        for (BlockPos pos : List.copyOf(store.inChunk(cp.x, cp.z))) {
+        for (long pos : store.inChunk(cp.x, cp.z).toLongArray()) {
             pruneReinforcement(store, fellowships, pos);
         }
     }
 
+    /** {@link #pruneStaleGrants(MinecraftServer, Collection)} for a single fellowship. */
+    public static void pruneStaleGrants(MinecraftServer server, String fellowshipId) {
+        pruneStaleGrants(server, List.of(fellowshipId));
+    }
+
     /**
-     * Repairs stale fellowship grants on currently loaded claims and reinforcements, after a
-     * leave, kick, or disband. Unloaded ones fall to {@link #pruneChunk}
+     * Repairs stale fellowship grants on currently loaded claims and reinforcements, after a leave,
+     * kick, or disband. Unloaded ones fall to {@link #pruneChunk}.
+     *
+     * <p>Scoped to the fellowships that just changed: a record with no grant naming one of them
+     * cannot have been invalidated by this event, so it is skipped before its chunk is even looked
+     * up. Without that this walks every claim and every reinforcement in every dimension — which on
+     * a mature server is the most expensive thing a single kick can trigger.
      */
-    public static void pruneStaleGrants(MinecraftServer server) {
+    public static void pruneStaleGrants(MinecraftServer server, Collection<String> fellowshipIds) {
+        if (fellowshipIds.isEmpty()) {
+            return;
+        }
         FellowshipState fellowships = ProtectionManager.fellowships(server);
         for (ServerWorld world : server.getWorlds()) {
-            // Snapshotted: pruning writes back through put(), and the entry views are live.
             ClaimState claims = getState(world);
-            for (BlockPos pos : claims.entries().stream().map(Map.Entry::getKey).toList()) {
-                if (world.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4) != null) {
-                    pruneClaim(claims, fellowships, pos);
+            // Snapshotted: pruning writes back through put(), and the entry views are live.
+            List<BlockPos> staleClaims = new ArrayList<>();
+            for (Map.Entry<BlockPos, ClaimState.Claim> e : claims.entries()) {
+                if (affected(e.getValue().fellowshipGrants(), fellowshipIds) && loaded(world, e.getKey())) {
+                    staleClaims.add(e.getKey());
                 }
             }
+            for (BlockPos pos : staleClaims) {
+                pruneClaim(claims, fellowships, pos);
+            }
+
             ReinforcementState store = ProtectionManager.reinforcements(world);
-            for (BlockPos pos : store.entries().stream().map(Map.Entry::getKey).toList()) {
-                if (world.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4) != null) {
-                    pruneReinforcement(store, fellowships, pos);
+            LongList staleRecords = new LongArrayList();
+            for (ObjectIterator<Long2ObjectMap.Entry<Reinforcement>> it = store.fastIterator(); it.hasNext(); ) {
+                Long2ObjectMap.Entry<Reinforcement> e = it.next();
+                if (affected(e.getValue().fellowshipGrants(), fellowshipIds)
+                        && loaded(world, BlockPos.unpackLongX(e.getLongKey()), BlockPos.unpackLongZ(e.getLongKey()))) {
+                    staleRecords.add(e.getLongKey());
                 }
+            }
+            for (long pos : staleRecords) {
+                pruneReinforcement(store, fellowships, pos);
             }
         }
+    }
+
+    /** Whether any of {@code grants} names a fellowship that just changed. */
+    private static boolean affected(List<FellowshipGrant> grants, Collection<String> fellowshipIds) {
+        if (grants.isEmpty()) {
+            return false;
+        }
+        for (String id : fellowshipIds) {
+            if (AccessGrant.namesFellowship(grants, id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean loaded(ServerWorld world, BlockPos pos) {
+        return loaded(world, pos.getX(), pos.getZ());
+    }
+
+    private static boolean loaded(ServerWorld world, int x, int z) {
+        return world.getChunkManager().getWorldChunk(x >> 4, z >> 4) != null;
     }
 
     private static void pruneClaim(ClaimState claims, FellowshipState fellowships, BlockPos pos) {
@@ -1018,7 +1155,7 @@ public final class ClaimManager {
         }
     }
 
-    private static void pruneReinforcement(ReinforcementState store, FellowshipState fellowships, BlockPos pos) {
+    private static void pruneReinforcement(ReinforcementState store, FellowshipState fellowships, long pos) {
         Reinforcement rec = store.get(pos);
         if (rec == null || rec.owner().isEmpty() || rec.fellowshipGrants().isEmpty()) {
             return;
@@ -1042,21 +1179,23 @@ public final class ClaimManager {
             return null;
         }
         ServerWorld world = (ServerWorld) player.getWorld();
-        if (getState(world).get(pos) != null) {
-            return resolveTargetAt(world, pos, false);
+        ClaimState.Claim claim = getState(world).get(pos);
+        if (claim != null) {
+            return new AccessTarget(false, world, pos, claim.owner(),
+                    claim.fellowshipGrants(), claim.playerGrants());
         }
         return resolveTargetAt(world, pos, true);
     }
 
-    private static Text notYours(AccessTarget target) {
+    private static Text notYours() {
         return Text.literal("Insufficient permissions").formatted(Formatting.RED);
     }
 
     /** Whether {@code id} may edit this target's grants: owner, bypassing op, or a grantee with {@code MODIFY_PERMISSIONS}. */
     public static boolean canModifyPermissions(MinecraftServer server, AccessTarget target, UUID id) {
         return ownerOrBypass(target.owner(), id)
-                || granted(server, target.fellowshipGrants(), target.playerGrants(), id,
-                        InteractionType.MODIFY_PERMISSIONS);
+                || granted(ProtectionManager.fellowships(server), target.fellowshipGrants(),
+                        target.playerGrants(), id, InteractionType.MODIFY_PERMISSIONS);
     }
 
     /**
@@ -1078,31 +1217,31 @@ public final class ClaimManager {
         return new AccessLocks.Key(target.world().getRegistryKey(), target.pos(), target.reinforcement());
     }
 
-    /** Generic refusal for a lock that couldn't be taken, when the holder isn't known any more. */
+    /** Refusal for a lock that couldn't be taken, when the holder isn't known any more. */
     public static Text editBusy() {
-        return Text.literal("");
+        return silent();
     }
 
-    /** Refusal naming whoever is holding the edit lock, or null when the caller may proceed. */
+    /** Refusal for whoever is holding the edit lock, or null when the caller may proceed. */
     public static Text editLockedBy(MinecraftServer server, AccessTarget target, UUID id) {
         UUID holder = AccessLocks.holder(lockKey(target));
         if (holder == null || holder.equals(id)) {
             return null;
         }
-        return Text.literal("");
+        return silent();
     }
 
     /** Why {@code player} may not edit this target's grants right now, or null when they may. */
     public static Text editRefusal(ServerPlayerEntity player, AccessTarget target) {
         MinecraftServer server = player.getServer();
         if (!canModifyPermissions(server, target, player.getUuid())) {
-            return notYours(target);
+            return notYours();
         }
         return editLockedBy(server, target, player.getUuid());
     }
 
     private static Text lookAtSomething() {
-        return Text.literal("");
+        return silent();
     }
 
     /**
@@ -1168,7 +1307,7 @@ public final class ClaimManager {
                                     boolean reinforcement, Fellowship f, Role scope) {
         AccessTarget target = resolveTargetAt(world, pos, reinforcement);
         if (target == null) {
-            return Text.literal("");
+            return silent();
         }
         Text refusal = editRefusal(player, target);
         if (refusal != null) {
@@ -1225,8 +1364,11 @@ public final class ClaimManager {
     /** Scans snitches near each player for entry/exit, revisiting any that still owe an EXIT. */
     private static void scanSnitches(MinecraftServer server, ServerWorld world, ClaimState state) {
         RegistryKey<World> dimension = world.getRegistryKey();
-        Map<BlockPos, Set<UUID>> nowInside = new HashMap<>();
-        Map<UUID, String> names = new HashMap<>();
+        // Both stay null until a player is actually standing in a snitched claim they don't hold,
+        // which on most ticks never happens — this runs several times a second, per dimension.
+        Map<BlockPos, Set<UUID>> nowInside = null;
+        Map<UUID, String> names = null;
+        FellowshipState fellowships = null;
 
         for (ServerPlayerEntity player : world.getPlayers()) {
             UUID id = player.getUuid();
@@ -1234,17 +1376,26 @@ public final class ClaimManager {
             int z = player.getBlockZ();
             for (BlockPos pos : state.candidatesAt(x, z)) {
                 ClaimState.Claim claim = state.get(pos);
-                if (claim == null || !claim.snitch() || !inSquare(pos, claim.tier(), x, z)
-                        || claim.owner().equals(id)
-                        || granted(server, claim.fellowshipGrants(), claim.playerGrants(), id, null)) {
+                if (claim == null || !claim.snitch() || !covers(pos, claim, x, z)
+                        || claim.owner().equals(id)) {
                     continue;
+                }
+                if (fellowships == null) {
+                    fellowships = ProtectionManager.fellowships(server);
+                }
+                if (granted(fellowships, claim.fellowshipGrants(), claim.playerGrants(), id, null)) {
+                    continue;
+                }
+                if (nowInside == null) {
+                    nowInside = new HashMap<>();
+                    names = new HashMap<>();
                 }
                 nowInside.computeIfAbsent(pos, k -> new HashSet<>()).add(id);
                 names.put(id, player.getGameProfile().getName());
             }
         }
 
-        Set<BlockPos> touched = new HashSet<>(nowInside.keySet());
+        Set<BlockPos> touched = nowInside == null ? new HashSet<>() : new HashSet<>(nowInside.keySet());
         for (SnitchKey key : INSIDE.keySet()) {
             if (key.world().equals(dimension)) {
                 touched.add(key.pos());
@@ -1252,6 +1403,10 @@ public final class ClaimManager {
         }
         if (touched.isEmpty()) {
             return;
+        }
+        if (nowInside == null) {
+            nowInside = Map.of();
+            names = Map.of();
         }
 
         boolean dirty = false;
@@ -1264,15 +1419,13 @@ public final class ClaimManager {
             }
             Set<UUID> current = nowInside.getOrDefault(pos, Set.of());
             Set<UUID> previous = INSIDE.getOrDefault(insideKey, Set.of());
-            String logKey = null;
 
             for (UUID id : current) {
                 if (previous.contains(id)) {
                     continue;
                 }
                 String name = displayName(server, names, id);
-                logKey = logKey != null ? logKey : posKey(pos);
-                appendLog(state, logKey, LogEntry.now(LogEntry.Type.ENTER, name));
+                state.appendLog(pos, LogEntry.now(LogEntry.Type.ENTER, name));
                 notifyClaim(server, claim, name + " entered " + claim.territoryPhrase());
                 dirty = true;
             }
@@ -1281,8 +1434,7 @@ public final class ClaimManager {
                     continue;
                 }
                 String name = displayName(server, names, gone);
-                logKey = logKey != null ? logKey : posKey(pos);
-                appendLog(state, logKey, LogEntry.now(LogEntry.Type.EXIT, name));
+                state.appendLog(pos, LogEntry.now(LogEntry.Type.EXIT, name));
                 notifyClaim(server, claim, name + " left " + claim.territoryPhrase());
                 dirty = true;
             }
@@ -1306,16 +1458,6 @@ public final class ClaimManager {
         }
         ServerPlayerEntity player = server.getPlayerManager().getPlayer(id);
         return player != null ? player.getGameProfile().getName() : id.toString().substring(0, 8);
-    }
-
-    private static void appendLog(ClaimState state, String logKey, LogEntry entry) {
-        List<LogEntry> list = state.logs.computeIfAbsent(logKey, k -> new ArrayList<>());
-        list.add(0, entry);
-        // Newest first, so expired or overflow entries are always at the tail.
-        long cutoff = System.currentTimeMillis() - LOG_MAX_AGE_MS;
-        while (!list.isEmpty() && (list.size() > LOG_CAP || list.get(list.size() - 1).time() < cutoff)) {
-            list.remove(list.size() - 1);
-        }
     }
 
     private static void notifyClaim(MinecraftServer server, ClaimState.Claim claim, String message) {
@@ -1353,6 +1495,6 @@ public final class ClaimManager {
 
     /** The snitch entry/exit log for the claim at {@code claimPos}, newest first. */
     public static List<LogEntry> snitchLogs(ServerWorld world, BlockPos claimPos) {
-        return getState(world).logs.getOrDefault(posKey(claimPos), List.of());
+        return getState(world).logsAt(claimPos);
     }
 }

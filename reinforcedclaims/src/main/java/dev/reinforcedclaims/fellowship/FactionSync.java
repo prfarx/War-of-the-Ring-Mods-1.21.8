@@ -37,7 +37,7 @@ public final class FactionSync {
         }
         UUID id = serverPlayer.getUuid();
         FellowshipState fellowships = ProtectionManager.fellowships(server);
-        boolean evicted = false;
+        List<String> evicted = new ArrayList<>();
         for (Fellowship fellowship : fellowships.forMember(id)) {
             if (PlayerFactionData.qualifies(fellowship, id) || fellowship.roleOf(id) == Role.ADMINISTRATOR) {
                 continue;
@@ -47,12 +47,12 @@ public final class FactionSync {
                 continue;
             }
             fellowships.put(fellowship.withMembers(members));
-            evicted = true;
+            evicted.add(fellowship.id());
             tell(serverPlayer, "Left " + fellowship.name());
         }
-        if (evicted) {
+        if (!evicted.isEmpty()) {
             fellowships.markDirty();
-            ClaimManager.pruneStaleGrants(server);
+            ClaimManager.pruneStaleGrants(server, evicted);
         }
         revokeInvites(server, serverPlayer, fellowships);
     }
@@ -67,7 +67,7 @@ public final class FactionSync {
                 continue;
             }
             invites.remove(id, invite.key());
-            tell(player, "Invite to " + invite.fellowship() + "is invalidated");
+            tell(player, "Invite to " + invite.fellowship() + " is no longer valid");
         }
     }
 
@@ -98,7 +98,7 @@ public final class FactionSync {
         Fellowship updated = fellowship.withMembers(kept);
         fellowships.put(updated);
         fellowships.markDirty();
-        ClaimManager.pruneStaleGrants(server);
+        ClaimManager.pruneStaleGrants(server, fellowship.id());
         InviteState invites = ProtectionManager.invites(server);
         for (UUID id : removed) {
             invites.remove(id, fellowship.id());

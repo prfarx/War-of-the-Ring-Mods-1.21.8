@@ -9,6 +9,7 @@
     "EntityIdAccessor",
     "ExplosionImplMixin",
     "NetworkHandlerAccessor",
+    "PersistentProjectileEntityMixin",
     "PistonHandlerMixin",
     "ServerWorldMixin"
   ],

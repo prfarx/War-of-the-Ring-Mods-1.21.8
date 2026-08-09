@@ -8,7 +8,6 @@ import dev.reinforcedclaims.protection.ProtectionManager;
 import dev.reinforcedclaims.util.Raycast;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.screen.ScreenHandler;
@@ -222,16 +221,11 @@ public final class FellowshipPickerScreen {
 
     /** The fellowship's own icon, over enough of its roster to tell it from its namesake. */
     private static ItemStack icon(MinecraftServer server, Fellowship f) {
-        List<Text> lore = new ArrayList<>();
-        lore.add(Menus.label(f.faction() ? "Faction" : "Fellowship", Formatting.DARK_GRAY));
-        return Menus.stack(f.iconItem(), Menus.label(f.name(), Formatting.WHITE), lore);
+        return Menus.stack(f.iconItem(), Menus.label(f.name(), Formatting.WHITE), List.of(Menus.kindLabel(f)));
     }
 
     /** One rank button, coloured to match how that rank shows up elsewhere in the mod's menus. */
     private static ItemStack rankStack(Fellowship f, Role rank) {
-        Item item = Items.PAPER;
-        String label = f.labelOf(rank) + "+";
-        return Menus.stack(item, Menus.label(label, Menus.roleColour(rank)),
-                List.of());
+        return Menus.stack(Items.PAPER, Menus.label(f.labelOf(rank) + "+", Menus.roleColour(rank)), List.of());
     }
 }

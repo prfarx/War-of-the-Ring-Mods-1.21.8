@@ -9,6 +9,7 @@ import dev.reinforcedclaims.reinforcement.Reinforcement;
 import dev.reinforcedclaims.reinforcement.ReinforcementState;
 import dev.reinforcedclaims.claim.ClaimManager;
 import dev.reinforcedclaims.util.ProtectionView;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -21,9 +22,6 @@ import net.minecraft.util.ActionResult;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
-
-import java.util.List;
-import java.util.Set;
 
 /**
  * Registers the protection event hooks: block break/use permission checks, reinforcement
@@ -88,13 +86,13 @@ public final class ProtectionEvents {
                 return;
             }
             ChunkPos cp = chunk.getPos();
-            Set<BlockPos> positions = store.inChunk(cp.x, cp.z);
+            LongSet positions = store.inChunk(cp.x, cp.z);
             if (positions.isEmpty()) {
                 return;
             }
             boolean dirty = false;
             // Snapshot: the loop mutates the store, and this index set is live.
-            for (BlockPos pos : List.copyOf(positions)) {
+            for (long pos : positions.toLongArray()) {
                 Reinforcement r = store.get(pos);
                 if (r == null) {
                     continue;

@@ -2,6 +2,7 @@ package dev.reinforcedclaims.gui;
 
 import com.mojang.authlib.GameProfile;
 import dev.reinforcedclaims.claim.ClaimManager;
+import dev.reinforcedclaims.fellowship.FellowshipInvite;
 import dev.reinforcedclaims.fellowship.FellowshipState;
 import dev.reinforcedclaims.fellowship.PlayerFactionData;
 import dev.reinforcedclaims.protection.ProtectionManager;
@@ -109,7 +110,7 @@ public final class FellowshipInfoScreen {
             inventory.setStack(BACK_SLOT, Menus.stack(Items.ARROW, Menus.label("◀ Back", Formatting.WHITE),
                     List.of(Menus.label("Fellowships list", Formatting.DARK_GRAY))));
             List<Text> lore = new ArrayList<>();
-            lore.add(Menus.label(roster.size() + "member(s)", Formatting.DARK_GRAY));
+            lore.add(Menus.label(roster.size() + " member(s)", Formatting.DARK_GRAY));
             if (fellowship.faction()) {
                 lore.add(Menus.label("Faction", Formatting.DARK_GRAY));
             }
@@ -272,7 +273,7 @@ public final class FellowshipInfoScreen {
             for (int i = 0; i < name.length(); i++) {
                 char c = name.charAt(i);
                 if (c == '"' || c == '\\') {
-                    player.sendMessage(Text.literal("Fellowship names cannot contain \" or \\ ").formatted(Formatting.RED), false);
+                    player.sendMessage(Text.literal("Fellowship names cannot contain \" or \\").formatted(Formatting.RED), false);
                     return;
                 }
             }
@@ -323,15 +324,21 @@ public final class FellowshipInfoScreen {
                 return Text.literal((target.getId().equals(player.getUuid()) ? "You are" : target.getName() + " is")
                         + " already in " + live.name()).formatted(Formatting.GRAY);
             }
-            Text wrongFaction = PlayerFactionData.inviteRefusal(live, target.getId(), target.getName());
+            Text wrongFaction = PlayerFactionData.refusal(live, target.getId());
             if (wrongFaction != null) {
                 return wrongFaction;
             }
+            // Recorded against the invitee, who answers it from /fs invites. The fellowship's display
+            // name is snapshotted alongside its id so the row still reads sensibly after a rename.
+            FellowshipInvite replaced = ProtectionManager.invites(server).put(target.getId(),
+                    new FellowshipInvite(live.id(), live.name(), player.getUuid(),
+                            player.getGameProfile().getName(), System.currentTimeMillis()));
             ServerPlayerEntity online = server.getPlayerManager().getPlayer(target.getId());
             if (online != null) {
                 InvitePrompt.notifyPending(online);
             }
-            return Text.literal("Invited" + target.getName() + " to " + live.name()).formatted(Formatting.GREEN);
+            return Text.literal((replaced == null ? "Invited " : "Re-invited ")
+                    + target.getName() + " to " + live.name()).formatted(Formatting.GREEN);
         }
 
         /** The Owner, or a faction's Administrator but not its Leaders; bypass always may. */
@@ -356,7 +363,7 @@ public final class FellowshipInfoScreen {
             members.removeIf(m -> m.id().equals(id));
             save(members);
             // Only on a kick: this drops grants naming a fellowship the claim owner has left.
-            ClaimManager.pruneStaleGrants(player.getServer());
+            ClaimManager.pruneStaleGrants(player.getServer(), fellowship.id());
             String name = Players.name(player.getServer(), id);
             player.sendMessage(Text.literal("Removed " + name + " from '" + fellowship.name() + "'")
                     .formatted(Formatting.GREEN), false);

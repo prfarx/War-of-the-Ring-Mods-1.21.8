@@ -63,7 +63,7 @@ public final class FellowshipLeaveConfirmScreen {
             members.removeIf(m -> m.id().equals(player.getUuid()));
             store.put(fellowship.withMembers(members));
             store.markDirty();
-            ClaimManager.pruneStaleGrants(player.getServer());
+            ClaimManager.pruneStaleGrants(player.getServer(), fellowship.id());
             player.sendMessage(Text.literal("Left " + fellowship.name()).formatted(Formatting.GRAY), false);
         }
 

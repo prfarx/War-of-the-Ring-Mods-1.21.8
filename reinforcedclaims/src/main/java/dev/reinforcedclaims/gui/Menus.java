@@ -1,6 +1,7 @@
 package dev.reinforcedclaims.gui;
 
 import com.mojang.authlib.properties.PropertyMap;
+import dev.reinforcedclaims.fellowship.Fellowship;
 import dev.reinforcedclaims.fellowship.Role;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.LoreComponent;
@@ -87,6 +88,15 @@ final class Menus {
     /** A non-italic label in a custom colour. */
     static Text label(String text, TextColor colour) {
         return Text.literal(text).styled(style -> style.withColor(colour).withItalic(false));
+    }
+
+    /**
+     * What kind of group a fellowship is, as the first lore line every menu that lists one shows.
+     * A faction is a fellowship an op created with {@code /fs faction}; nothing else distinguishes
+     * the two at a glance, so every list says which it is.
+     */
+    static Text kindLabel(Fellowship fellowship) {
+        return label(fellowship.faction() ? "Faction" : "Fellowship", Formatting.DARK_GRAY);
     }
 
     /** The colour a rank's name shows in across the mod's menus, a dark-grey-to-gold privilege ramp. */

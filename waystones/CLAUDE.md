@@ -28,18 +28,19 @@ There is no test suite and no linter. `build` is the only correctness gate.
 ### The waystone has no custom block or item registry entry
 
 A vanilla client can only render block/item ids it already knows. Registering a new `Block` would
-require the mod client-side too. So a placed waystone is **not** a custom block: its two real world
-blocks are `barrier` blocks stacked at `pos` and `pos.up()` (for collision and as the thing a player
-right-clicks), topped with vanilla display entities — decorative entities that render an arbitrary
+require the mod client-side too. So a placed waystone is **not** a custom block: its real world
+blocks are a column of `WaystoneStructure.HEIGHT` `barrier` blocks stacked up from `pos` (for
+collision and as the thing a player right-clicks), topped with vanilla display entities — decorative entities that render an arbitrary
 vanilla block/text at an arbitrary position/scale. The visible body is a wall block and a slab, both
 `block_display` (so each keeps its real block shape rather than an item's icon model, at their normal
 1x size), and the "rune band" is a regular-block `block_display` wrapped by 4 `text_display` entities
 — one per side — showing that skin's config-defined rune text in its config-defined color. None of
 this requires a resource pack or a mod on the client.
 
-Because the second barrier sits one block above the stored `pos`, anything that resolves a waystone
-from a clicked/broken `BlockPos` (`WaystoneEvents.onUseBlock`, `onBreakAttempt`) must check both that
-position and `pos.down()`.
+Because the barriers sit above the stored `pos`, `WaystoneState`'s `(dimension, pos)` index carries
+**every** position the structure occupies, not just its base — so anything resolving a waystone from
+a clicked/broken `BlockPos` (`WaystoneEvents.onUseBlock`, `onBreakAttempt`) is a single
+`WaystoneState.at` call. Change `WaystoneStructure.HEIGHT` and the index follows automatically.
 
 `waystone/WaystoneStructure` builds/tears down this entity group. Because `DisplayEntity`'s own
 setters (`setTransformation`, etc.) are private, parts are spawned by handing

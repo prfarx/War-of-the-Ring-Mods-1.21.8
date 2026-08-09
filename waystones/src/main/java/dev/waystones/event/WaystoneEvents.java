@@ -48,10 +48,9 @@ public final class WaystoneEvents {
         BlockPos clicked = hitResult.getBlockPos();
         Identifier dimension = serverWorld.getRegistryKey().getValue();
 
-        // A waystone's stored pos is its base; its three stacked barriers (the actual clickable
-        // blocks) sit at pos, pos.up() and pos.up().up(), so a click on any of them resolves by
-        // also checking one and two blocks down.
-        Waystone existing = resolveWaystone(state, dimension, clicked);
+        // Every block the structure occupies is in the position index, so a click on any of its
+        // stacked barriers resolves directly.
+        Waystone existing = state.at(dimension, clicked);
         if (existing != null) {
             return onUseExisting(serverPlayer, state, existing);
         }
@@ -65,22 +64,6 @@ public final class WaystoneEvents {
             return ActionResult.PASS;
         }
         return onPlace(serverPlayer, serverWorld, state, dimension, clicked, hitResult.getSide(), skin, held);
-    }
-
-    /**
-     * Resolves the waystone a clicked/broken barrier belongs to. A waystone's stored pos is its
-     * base, with barriers stacked at pos, pos.up() and pos.up().up(), so a hit on any of the three
-     * resolves by also checking one and two blocks down.
-     */
-    private static Waystone resolveWaystone(WaystoneState state, Identifier dimension, BlockPos hit) {
-        Waystone waystone = state.at(dimension, hit);
-        if (waystone == null) {
-            waystone = state.at(dimension, hit.down());
-        }
-        if (waystone == null) {
-            waystone = state.at(dimension, hit.down().down());
-        }
-        return waystone;
     }
 
     private static ActionResult onUseExisting(ServerPlayerEntity player, WaystoneState state, Waystone waystone) {
@@ -158,7 +141,7 @@ public final class WaystoneEvents {
         ServerWorld serverWorld = (ServerWorld) world;
         WaystoneState state = WaystoneState.get(serverWorld.getServer());
         Identifier dimension = serverWorld.getRegistryKey().getValue();
-        Waystone waystone = resolveWaystone(state, dimension, pos);
+        Waystone waystone = state.at(dimension, pos);
         if (waystone == null) {
             return true;
         }

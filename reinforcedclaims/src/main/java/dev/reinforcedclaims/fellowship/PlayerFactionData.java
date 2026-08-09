@@ -59,39 +59,27 @@ public final class PlayerFactionData {
 
     /** Whether this player's faction lets them be in {@code fellowship}. Always true if it has no required faction. */
     public static boolean qualifies(Fellowship fellowship, UUID id) {
-        return allowed(fellowship, id) == null;
+        return !barred(fellowship, id);
     }
 
     /**
-     * Why an invite to {@code fellowship} can't be sent to {@code id}, or null if it can.
-     *
-     * @param name the invitee's display name, for the message
+     * Why {@code id}'s Middle-earth faction bars them from {@code fellowship}, or null when it
+     * doesn't. Checked both when an invite is sent and again when it is accepted — the invitee's
+     * faction, or the fellowship's requirement, may have moved in between.
      */
-    public static Text inviteRefusal(Fellowship fellowship, UUID id, String name) {
-        String actual = allowed(fellowship, id);
-        if (actual == null) {
+    public static Text refusal(Fellowship fellowship, UUID id) {
+        if (!barred(fellowship, id)) {
             return null;
         }
         return Text.literal(fellowship.name() + " restricted to "
                 + fellowship.requiredFaction()).formatted(Formatting.RED);
     }
 
-    /** The same check, worded for the invitee themself, since their faction may have since changed. */
-    public static Text joinRefusal(Fellowship fellowship, UUID id) {
-        String actual = allowed(fellowship, id);
-        if (actual == null) {
-            return null;
-        }
-        return Text.literal(fellowship.name() + " restricted to "
-                + fellowship.requiredFaction()).formatted(Formatting.RED);
-    }
-
-    /** Null when the player may join; otherwise the faction they actually hold (possibly blank). */
-    private static String allowed(Fellowship fellowship, UUID id) {
+    /** Whether this fellowship's required faction shuts this player out. */
+    private static boolean barred(Fellowship fellowship, UUID id) {
         if (!available || fellowship.requiredFaction().isBlank()) {
-            return null;
+            return false;
         }
-        String actual = factionOf(id);
-        return fellowship.requiredFaction().equalsIgnoreCase(actual) ? null : actual;
+        return !fellowship.requiredFaction().equalsIgnoreCase(factionOf(id));
     }
 }

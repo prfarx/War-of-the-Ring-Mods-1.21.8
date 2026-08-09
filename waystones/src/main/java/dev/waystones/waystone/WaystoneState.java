@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Server-wide store of every waystone, kept in the overworld's {@code PersistentStateManager} (a
@@ -26,13 +27,25 @@ public class WaystoneState extends PersistentState {
 
     private final Map<String, Waystone> byName = new LinkedHashMap<>();
 
-    /** (dimension, pos) -> lowercased name. Not serialized, rebuilt on load. */
+    /**
+     * (dimension, pos) -> lowercased name, for every position a waystone's structure occupies rather
+     * than just its base, so a click on any of its three stacked barriers resolves in one lookup.
+     * Not serialized, rebuilt on load.
+     */
     private final Map<PosKey, String> byPos = new HashMap<>();
 
     public WaystoneState() {
     }
 
     private record PosKey(Identifier dimension, BlockPos pos) {
+    }
+
+    /** The three stacked barrier positions a waystone based at {@code pos} occupies. */
+    private static void forEachOccupied(Waystone waystone, Consumer<PosKey> action) {
+        BlockPos base = waystone.pos();
+        for (int y = 0; y < WaystoneStructure.HEIGHT; y++) {
+            action.accept(new PosKey(waystone.dimension(), base.up(y)));
+        }
     }
 
     /** The single, server-wide waystone store, kept in the overworld save. */
@@ -50,7 +63,7 @@ public class WaystoneState extends PersistentState {
         return get(name) != null;
     }
 
-    /** The waystone whose structure occupies this exact position, or null. */
+    /** The waystone whose structure occupies this position — any of its blocks, not just its base. */
     public Waystone at(Identifier dimension, BlockPos pos) {
         String name = byPos.get(new PosKey(dimension, pos.toImmutable()));
         return name == null ? null : byName.get(name);
@@ -68,9 +81,9 @@ public class WaystoneState extends PersistentState {
         String key = waystone.name().toLowerCase(Locale.ROOT);
         Waystone old = byName.put(key, waystone);
         if (old != null) {
-            byPos.remove(new PosKey(old.dimension(), old.pos()));
+            forEachOccupied(old, byPos::remove);
         }
-        byPos.put(new PosKey(waystone.dimension(), waystone.pos()), key);
+        forEachOccupied(waystone, occupied -> byPos.put(occupied, key));
         markDirty();
     }
 
@@ -80,7 +93,7 @@ public class WaystoneState extends PersistentState {
         }
         Waystone old = byName.remove(name.toLowerCase(Locale.ROOT));
         if (old != null) {
-            byPos.remove(new PosKey(old.dimension(), old.pos()));
+            forEachOccupied(old, byPos::remove);
             markDirty();
         }
         return old;
@@ -102,7 +115,7 @@ public class WaystoneState extends PersistentState {
     private void putLoaded(Waystone waystone) {
         String key = waystone.name().toLowerCase(Locale.ROOT);
         byName.put(key, waystone);
-        byPos.put(new PosKey(waystone.dimension(), waystone.pos()), key);
+        forEachOccupied(waystone, occupied -> byPos.put(occupied, key));
     }
 
     public static final PersistentStateType<WaystoneState> TYPE = new PersistentStateType<>(

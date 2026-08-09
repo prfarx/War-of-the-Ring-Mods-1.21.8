@@ -81,9 +81,21 @@ All state is vanilla `PersistentState` reached through `PersistentStateManager`,
 | `ReinforcementState`, `ClaimState` | **per dimension** — `world.getPersistentStateManager()` |
 | `FellowshipState`, `InviteState` | **server-wide** — deliberately pinned to the overworld save |
 
-Maps keyed by `BlockPos` are serialized as a list of `{pos, data}` entries and rebuilt on load (NBT
-has no non-string map keys) — follow that pattern for any new keyed store. Every mutation must call
+Position-keyed maps are serialized as a list of `{pos, data}` entries and rebuilt on load (NBT has
+no non-string map keys) — follow that pattern for any new keyed store. Every mutation must call
 `markDirty()`; batched loops set a `dirty` flag and call it once.
+
+In memory those maps key on the **packed `BlockPos.asLong()`** in fastutil `Long2Object` maps, not
+on `BlockPos` objects: `ReinforcementState` holds hundreds of thousands of records on a busy server,
+where a key object plus a boxed chunk key outweighs the records. `ReinforcementState.get/put/remove`
+take either form; prefer the `long` overloads when you already have one, and only materialize a
+`BlockPos` for something that actually needs one. Iterate it with `fastIterator()`, whose entry
+object is reused — never retain it, and snapshot keys before mutating mid-iteration.
+
+`pruneStaleGrants` is **scoped to the fellowships that just changed**. A record with no grant naming
+one of them cannot have been invalidated, so it never reaches the chunk-loaded check. Anything that
+removes a member from a fellowship must pass that fellowship's id, or grants naming it survive until
+the chunk next cycles through `pruneChunk`.
 
 `ProtectionModes` (op bypass, per-player reinforce mode) and `AccessLocks` (who currently has a
 target's permissions open for editing) are deliberately **transient** — `ConcurrentHashMap`s, never

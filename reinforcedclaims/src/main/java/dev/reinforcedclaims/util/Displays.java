@@ -27,7 +27,7 @@ import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -76,7 +76,21 @@ public final class Displays {
                          float span, float width, int color, boolean seeThrough) {
     }
 
-    private static final Map<Style, List<DataTracker.SerializedEntry<?>>> TRACKED = new HashMap<>();
+    /**
+     * Styles held at once. The key carries {@code span}, which takes a fresh value for every merged
+     * run length a viewer has ever seen, so this set has no natural ceiling — without a bound a
+     * long-running server accretes entries for the life of the process. Evicting the least recently
+     * used one costs a single prototype rebuild if it is ever wanted again.
+     */
+    private static final int MAX_STYLES = 4096;
+
+    private static final Map<Style, List<DataTracker.SerializedEntry<?>>> TRACKED =
+            new LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<Style, List<DataTracker.SerializedEntry<?>>> eldest) {
+                    return size() > MAX_STYLES;
+                }
+            };
 
     private Displays() {
     }

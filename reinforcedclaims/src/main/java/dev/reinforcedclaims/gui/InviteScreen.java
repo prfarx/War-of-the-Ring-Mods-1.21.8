@@ -1,6 +1,5 @@
 package dev.reinforcedclaims.gui;
 
-import dev.reinforcedclaims.config.Config;
 import dev.reinforcedclaims.fellowship.FellowshipInvite;
 import dev.reinforcedclaims.fellowship.FellowshipState;
 import dev.reinforcedclaims.fellowship.PlayerFactionData;
@@ -91,9 +90,9 @@ public final class InviteScreen {
                 inventory.setStack(base + HEAD_COLUMN, head(player.getServer(), invite));
                 inventory.setStack(base + ICON_COLUMN, icon(player.getServer(), invite));
                 inventory.setStack(base + ACCEPT_COLUMN, button(Items.LIME_CONCRETE, "Join", Formatting.GREEN,
-                        "Join " + invite.fellowship() + ""));
+                        "Join " + invite.fellowship()));
                 inventory.setStack(base + DECLINE_COLUMN, button(Items.RED_CONCRETE, "Decline", Formatting.RED,
-                        "Decline " + invite.fellowship() + ""));
+                        "Decline " + invite.fellowship()));
             }
         }
 
@@ -124,7 +123,7 @@ public final class InviteScreen {
                 return;
             }
             // Checked again here, not just at invite time, since a faction change may have since invalidated it.
-            Text wrongFaction = PlayerFactionData.joinRefusal(fellowship, player.getUuid());
+            Text wrongFaction = PlayerFactionData.refusal(fellowship, player.getUuid());
             if (wrongFaction != null) {
                 player.sendMessage(wrongFaction, false);
                 return;
@@ -150,7 +149,7 @@ public final class InviteScreen {
         private void tellInviter(FellowshipInvite invite, String verb, Formatting colour) {
             ServerPlayerEntity inviter = player.getServer().getPlayerManager().getPlayer(invite.inviter());
             if (inviter != null) {
-                inviter.sendMessage(Text.literal(player.getGameProfile().getName() + verb + invite.fellowship() + "'")
+                inviter.sendMessage(Text.literal(player.getGameProfile().getName() + verb + invite.fellowship())
                         .formatted(colour), false);
             }
         }
@@ -160,22 +159,16 @@ public final class InviteScreen {
 
     /** The head of whoever sent the invite, named after them and coloured by their current rank there. */
     private static ItemStack head(MinecraftServer server, FellowshipInvite invite) {
-        Fellowship fellowship = ProtectionManager.fellowships(server).get(invite.key());
-        Role role = fellowship != null ? fellowship.roleOf(invite.inviter()) : null;
-        Role effective = role != null ? role : Role.GUEST;
-        String rankLabel = fellowship != null ? fellowship.labelOf(effective) : effective.label(false);
+        Fellowship fellowship = Invites.fellowshipOf(server, invite);
+        Role effective = Invites.senderRole(fellowship, invite.inviter());
         return Menus.head(invite.inviter(), invite.inviterName(), Menus.roleColour(effective),
-                List.of(Menus.label("Invited you to " + invite.fellowship() + "", Formatting.DARK_GRAY),
-                        Menus.label(rankLabel, Menus.roleColour(effective)),
+                List.of(Menus.label("Invited you to " + invite.fellowship(), Formatting.DARK_GRAY),
+                        Menus.label(Invites.rankLabel(fellowship, effective), Menus.roleColour(effective)),
                         Menus.label("Sent " + RelativeTime.verbose(invite.sent()), Formatting.DARK_GRAY)));
     }
 
-    /** The fellowship's own icon, or the configured default if the fellowship has since been disbanded. */
     private static ItemStack icon(MinecraftServer server, FellowshipInvite invite) {
-        Fellowship fellowship = ProtectionManager.fellowships(server).get(invite.key());
-        Item item = fellowship != null ? fellowship.iconItem() : Config.get().fellowshipIcon("");
-        return Menus.stack(item, Menus.label(invite.fellowship(), Formatting.WHITE),
-                List.of());
+        return Invites.icon(Invites.fellowshipOf(server, invite), invite);
     }
 
     private static ItemStack button(Item item, String name, Formatting colour, String hint) {

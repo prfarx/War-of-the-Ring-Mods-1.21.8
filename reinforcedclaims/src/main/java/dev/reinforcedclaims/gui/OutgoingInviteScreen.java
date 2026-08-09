@@ -1,6 +1,5 @@
 package dev.reinforcedclaims.gui;
 
-import dev.reinforcedclaims.config.Config;
 import dev.reinforcedclaims.fellowship.Fellowship;
 import dev.reinforcedclaims.fellowship.FellowshipInvite;
 import dev.reinforcedclaims.fellowship.InviteState;
@@ -10,7 +9,6 @@ import dev.reinforcedclaims.protection.ProtectionModes;
 import dev.reinforcedclaims.util.Players;
 import dev.reinforcedclaims.util.RelativeTime;
 import net.minecraft.entity.player.PlayerInventory;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.screen.SimpleNamedScreenHandlerFactory;
@@ -148,23 +146,17 @@ public final class OutgoingInviteScreen {
     private static ItemStack head(MinecraftServer server, InviteState.Outgoing outgoing) {
         FellowshipInvite invite = outgoing.invite();
         String name = Players.name(server, outgoing.player());
-        Fellowship fellowship = ProtectionManager.fellowships(server).get(invite.key());
-        Role senderRole = fellowship != null ? fellowship.roleOf(invite.inviter()) : null;
-        Role effective = senderRole != null ? senderRole : Role.GUEST;
-        String rankLabel = fellowship != null ? fellowship.labelOf(effective) : effective.label(false);
+        Fellowship fellowship = Invites.fellowshipOf(server, invite);
+        Role effective = Invites.senderRole(fellowship, invite.inviter());
         return Menus.head(outgoing.player(), name == null ? "Unknown player" : name, Formatting.WHITE,
-                List.of(Menus.label("Invited to " + invite.fellowship() + "", Formatting.DARK_GRAY),
+                List.of(Menus.label("Invited to " + invite.fellowship(), Formatting.DARK_GRAY),
                         Menus.label("By " + invite.inviterName(), Menus.roleColour(effective)),
-                        Menus.label(rankLabel, Menus.roleColour(effective)),
+                        Menus.label(Invites.rankLabel(fellowship, effective), Menus.roleColour(effective)),
                         Menus.label("Sent " + RelativeTime.verbose(invite.sent()),
                                 Formatting.DARK_GRAY)));
     }
 
-    /** The fellowship's own icon, or the configured default if it has since been renamed away. */
     private static ItemStack icon(MinecraftServer server, FellowshipInvite invite) {
-        Fellowship fellowship = ProtectionManager.fellowships(server).get(invite.key());
-        Item item = fellowship != null ? fellowship.iconItem() : Config.get().fellowshipIcon("");
-        return Menus.stack(item, Menus.label(fellowship != null ? fellowship.name() : invite.fellowship(),
-                Formatting.WHITE), List.of());
+        return Invites.icon(Invites.fellowshipOf(server, invite), invite);
     }
 }
