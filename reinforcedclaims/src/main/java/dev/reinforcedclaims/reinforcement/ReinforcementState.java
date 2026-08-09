@@ -2,6 +2,7 @@ package dev.reinforcedclaims.reinforcement;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import dev.reinforcedclaims.protection.AccessGrant.FellowshipGrant;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
@@ -14,7 +15,9 @@ import net.minecraft.world.PersistentState;
 import net.minecraft.world.PersistentStateType;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Per-dimension store of reinforced blocks, keyed by {@link BlockPos#asLong() packed position}, with
@@ -32,6 +35,13 @@ public class ReinforcementState extends PersistentState {
 
     /** Chunk key → the packed reinforced positions in that chunk. Not serialized. */
     private final Long2ObjectOpenHashMap<LongOpenHashSet> byChunk = new Long2ObjectOpenHashMap<>();
+
+    /**
+     * Fellowship id → the packed positions of every record granting to it, at any rank scope. Not
+     * serialized. Only explicit records with fellowship grants appear, which is a small share of a
+     * big store — base records carrying nothing but a claim's HP never enter it at all.
+     */
+    private final Map<String, LongOpenHashSet> byFellowship = new HashMap<>();
 
     public ReinforcementState() {
     }
@@ -65,6 +75,15 @@ public class ReinforcementState extends PersistentState {
         return positions == null ? LongSets.EMPTY_SET : positions;
     }
 
+    /**
+     * Records carrying a grant to this fellowship, at any rank scope. Backed by the live index —
+     * snapshot before writing back through {@link #put}, which reindexes.
+     */
+    public LongSet grantingTo(String fellowshipId) {
+        LongOpenHashSet positions = byFellowship.get(fellowshipId);
+        return positions == null ? LongSets.EMPTY_SET : positions;
+    }
+
     // --- mutators -------------------------------------------------------------------------------
 
     public void put(BlockPos pos, Reinforcement reinforcement) {
@@ -72,16 +91,21 @@ public class ReinforcementState extends PersistentState {
     }
 
     public void put(long pos, Reinforcement reinforcement) {
-        if (reinforcements.put(pos, reinforcement) != null) {
-            return;
+        Reinforcement old = reinforcements.put(pos, reinforcement);
+        if (old == null) {
+            // Only a position appearing for the first time changes which chunk holds what.
+            long chunk = chunkKey(pos);
+            LongOpenHashSet positions = byChunk.get(chunk);
+            if (positions == null) {
+                positions = new LongOpenHashSet(2);
+                byChunk.put(chunk, positions);
+            }
+            positions.add(pos);
+        } else {
+            // A replacement can carry different grants, so the fellowship index always reindexes.
+            unindexFellowships(pos, old);
         }
-        long chunk = chunkKey(pos);
-        LongOpenHashSet positions = byChunk.get(chunk);
-        if (positions == null) {
-            positions = new LongOpenHashSet();
-            byChunk.put(chunk, positions);
-        }
-        positions.add(pos);
+        indexFellowships(pos, reinforcement);
     }
 
     public Reinforcement remove(BlockPos pos) {
@@ -96,8 +120,26 @@ public class ReinforcementState extends PersistentState {
             if (positions != null && positions.remove(pos) && positions.isEmpty()) {
                 byChunk.remove(chunk);
             }
+            unindexFellowships(pos, old);
         }
         return old;
+    }
+
+    private void indexFellowships(long pos, Reinforcement record) {
+        for (FellowshipGrant g : record.fellowshipGrants()) {
+            byFellowship.computeIfAbsent(g.fellowship(), id -> new LongOpenHashSet(2)).add(pos);
+        }
+    }
+
+    private void unindexFellowships(long pos, Reinforcement record) {
+        for (FellowshipGrant g : record.fellowshipGrants()) {
+            LongOpenHashSet positions = byFellowship.get(g.fellowship());
+            // Two grants naming the same fellowship at different ranks share one entry; the second
+            // removal is simply a miss.
+            if (positions != null && positions.remove(pos) && positions.isEmpty()) {
+                byFellowship.remove(g.fellowship());
+            }
+        }
     }
 
     private static long chunkKey(long pos) {

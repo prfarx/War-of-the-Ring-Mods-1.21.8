@@ -9,6 +9,7 @@ import dev.reinforcedclaims.reinforcement.ReinforcementState;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
@@ -169,6 +170,40 @@ public final class ProtectionView {
         /** What the last redraw was built for; the scene is stale once the viewer leaves either. */
         Window window;
         int y;
+        /**
+         * Bounding box of every footprint in {@link #markers}, refreshed by each redraw. Lets
+         * {@link #invalidate} reject a block change nowhere near a claim in four comparisons instead
+         * of walking the map. An eviction only ever shrinks the true union, so a box left over from
+         * the last redraw is conservative — it can only cost a walk that finds nothing.
+         */
+        boolean anyMarkers;
+        int markerMinX;
+        int markerMinZ;
+        int markerMaxX;
+        int markerMaxZ;
+
+        /** Whether this column could fall inside any cached footprint. */
+        boolean touchesMarker(int x, int z) {
+            return anyMarkers && x >= markerMinX && x <= markerMaxX && z >= markerMinZ && z <= markerMaxZ;
+        }
+
+        /** Recomputes {@link #touchesMarker}'s box. Costs at most {@link #MAX_CLAIMS} steps, once per redraw. */
+        void refreshMarkerBounds() {
+            anyMarkers = false;
+            markerMinX = Integer.MAX_VALUE;
+            markerMinZ = Integer.MAX_VALUE;
+            markerMaxX = Integer.MIN_VALUE;
+            markerMaxZ = Integer.MIN_VALUE;
+            for (Map.Entry<BlockPos, Marker> entry : markers.entrySet()) {
+                BlockPos center = entry.getKey();
+                int size = entry.getValue().size();
+                markerMinX = Math.min(markerMinX, center.getX() - size);
+                markerMaxX = Math.max(markerMaxX, center.getX() + size);
+                markerMinZ = Math.min(markerMinZ, center.getZ() - size);
+                markerMaxZ = Math.max(markerMaxZ, center.getZ() + size);
+                anyMarkers = true;
+            }
+        }
         /** Server tick the last redraw went out on, for the {@link #MIN_REDRAW_TICKS} floor. */
         int lastDraw;
         /** Set by anything the scene depends on moving; cleared by the redraw that answers it. */
@@ -258,19 +293,24 @@ public final class ProtectionView {
             return;
         }
         RegistryKey<World> key = world.getRegistryKey();
+        int x = pos.getX();
+        int z = pos.getZ();
         for (Scene scene : SCENES.values()) {
             if (scene.window == null || !key.equals(scene.dimension)) {
                 continue;
             }
-            // A remeasure needs a redraw to take effect, even for a footprint reaching past the window.
-            if (evictMarker(scene, pos.getX(), pos.getZ())) {
+            // A remeasure needs a redraw to take effect, even for a footprint reaching past the
+            // window, and it has to happen whether or not the scene is already stale — the
+            // measurement outlives the redraw. Every block change on the server reaches here, so the
+            // marker walk is fenced behind the union of the footprints it would search.
+            if (scene.touchesMarker(x, z) && evictMarker(scene, x, z)) {
                 scene.stale = true;
             }
             if (scene.stale) {
                 continue;
             }
             // The Y band the scan covers, plus the row of edges that band's outermost blocks share.
-            if (scene.window.contains(pos.getX(), pos.getZ())
+            if (scene.window.contains(x, z)
                     && Math.abs(pos.getY() - scene.y) <= BORDER_HEIGHT + 1) {
                 scene.stale = true;
             }
@@ -356,6 +396,8 @@ public final class ProtectionView {
         scene.y = viewer.getBlockY();
 
         Build build = build(world, scene.window, viewer.getBlockPos(), viewer.getEyePos(), scene.markers);
+        // Measured after the build, which is what populates and re-measures the markers.
+        scene.refreshMarkerBounds();
         Set<Piece> target = build.pieces;
 
         // One batch, in the order the client must apply it: removals, then the faces. All one frame,
@@ -480,7 +522,8 @@ public final class ProtectionView {
                                  Wireframe.Occupancy occupied) {
         layer.candidates.subtract(drawn);
         drawn.addAll(layer.candidates);
-        List<Wireframe.Segment> segments = new ArrayList<>(Wireframe.merge(layer.candidates));
+        // merge() hands back a fresh mutable list, so this sorts in place rather than copying it.
+        List<Wireframe.Segment> segments = Wireframe.merge(layer.candidates);
         segments.sort(Comparator.comparingDouble(segment -> distanceSq(segment, look)));
         for (Wireframe.Segment segment : segments) {
             line(build, segment, layer.color, layer.seeThrough, occupied);
@@ -634,14 +677,16 @@ public final class ProtectionView {
         // Through the chunk index, so this costs what's nearby rather than the whole dimension's map.
         // A claim reaching the window covers a block in it, so it is indexed under one of these
         // chunks; the extra ring picks up one whose outer wall sits just past the window's edge.
-        Set<BlockPos> seen = new HashSet<>();
+        LongOpenHashSet seen = new LongOpenHashSet();
         for (int cx = window.minChunkX() - 1; cx <= window.maxChunkX() + 1; cx++) {
             for (int cz = window.minChunkZ() - 1; cz <= window.maxChunkZ() + 1; cz++) {
-                for (BlockPos center : state.candidatesAt(cx << 4, cz << 4)) {
-                    if (!seen.add(center)) {
+                LongIterator candidates = state.candidatesAt(cx << 4, cz << 4).iterator();
+                while (candidates.hasNext()) {
+                    long packed = candidates.nextLong();
+                    if (!seen.add(packed)) {
                         continue;
                     }
-                    ClaimState.Claim claim = state.get(center);
+                    ClaimState.Claim claim = state.get(packed);
                     if (claim == null) {
                         continue;
                     }
@@ -649,14 +694,18 @@ public final class ProtectionView {
                     if (size < 0) {
                         continue;
                     }
-                    int minX = center.getX() - size;
-                    int maxX = center.getX() + size;
-                    int minZ = center.getZ() - size;
-                    int maxZ = center.getZ() + size;
+                    int centerX = BlockPos.unpackLongX(packed);
+                    int centerZ = BlockPos.unpackLongZ(packed);
+                    int minX = centerX - size;
+                    int maxX = centerX + size;
+                    int minZ = centerZ - size;
+                    int maxZ = centerZ + size;
                     if (!window.overlaps(minX - 1, maxX + 1, minZ - 1, maxZ + 1)) {
                         continue;
                     }
-                    nearby.add(new InRange(center, size, claim.snitch(),
+                    // Only a claim that survives the window test needs a key object — it becomes the
+                    // marker cache's key and the anchor its structure is drawn around.
+                    nearby.add(new InRange(BlockPos.fromLong(packed), size, claim.snitch(),
                             borderDistanceSq(eye, minX, maxX, minZ, maxZ)));
                 }
             }

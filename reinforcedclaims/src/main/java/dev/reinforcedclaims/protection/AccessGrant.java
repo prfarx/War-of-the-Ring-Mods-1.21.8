@@ -104,16 +104,6 @@ public final class AccessGrant {
         }
     }
 
-    /** Whether any grant in {@code grants} names {@code fellowshipId}, at any rank scope. */
-    public static boolean namesFellowship(List<FellowshipGrant> grants, String fellowshipId) {
-        for (FellowshipGrant g : grants) {
-            if (g.fellowship().equals(fellowshipId)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private static EnumSet<InteractionType> mutableCopy(Collection<InteractionType> allowed) {
         return allowed.isEmpty() ? EnumSet.noneOf(InteractionType.class) : EnumSet.copyOf(allowed);
     }

@@ -85,17 +85,33 @@ Position-keyed maps are serialized as a list of `{pos, data}` entries and rebuil
 no non-string map keys) — follow that pattern for any new keyed store. Every mutation must call
 `markDirty()`; batched loops set a `dirty` flag and call it once.
 
-In memory those maps key on the **packed `BlockPos.asLong()`** in fastutil `Long2Object` maps, not
+In memory both stores key on the **packed `BlockPos.asLong()`** in fastutil `Long2Object` maps, not
 on `BlockPos` objects: `ReinforcementState` holds hundreds of thousands of records on a busy server,
-where a key object plus a boxed chunk key outweighs the records. `ReinforcementState.get/put/remove`
-take either form; prefer the `long` overloads when you already have one, and only materialize a
-`BlockPos` for something that actually needs one. Iterate it with `fastIterator()`, whose entry
-object is reused — never retain it, and snapshot keys before mutating mid-iteration.
+where a key object plus a boxed chunk key outweighs the records. `get`/`put`/`remove` take either
+form; prefer the `long` overloads when you already have one, and only materialize a `BlockPos` for
+something that actually needs one — the access, boundary and snitch scans all stay packed end to
+end. Iterate a whole store with `fastIterator()`, whose entry object is reused: never retain it, and
+snapshot keys before mutating mid-iteration.
 
-`pruneStaleGrants` is **scoped to the fellowships that just changed**. A record with no grant naming
-one of them cannot have been invalidated, so it never reaches the chunk-loaded check. Anything that
-removes a member from a fellowship must pass that fellowship's id, or grants naming it survive until
-the chunk next cycles through `pruneChunk`.
+### Two non-serialized indices per store
+
+Both stores carry the same pair, rebuilt on load because loading goes through `put`:
+
+| Index | Answers | Used by |
+| --- | --- | --- |
+| `candidatesAt(x, z)` / `inChunk(cx, cz)` | what is near this position | every access check, the overlay, chunk validation |
+| `grantingTo(fellowshipId)` | which records grant to this fellowship | `pruneStaleGrants` |
+
+`pruneStaleGrants` goes through the second one, so repairing grants after a kick, leave, disband or
+faction change costs what those fellowships actually touched rather than a walk of every record in
+every dimension. **Anything that removes a member from a fellowship must pass that fellowship's id**,
+or grants naming it survive until the chunk next cycles through `pruneChunk`. Records it does reach
+are still repaired in full — every grant whose fellowship the owner has left goes, not just the ones
+named in the call.
+
+Both indices are maintained inside `put`/`remove`, which is why nothing may write to the backing maps
+directly. Note the asymmetry in `put`: the chunk index only changes when a position is new, but the
+fellowship index reindexes on **every** put, since a replacement record can carry different grants.
 
 `ProtectionModes` (op bypass, per-player reinforce mode) and `AccessLocks` (who currently has a
 target's permissions open for editing) are deliberately **transient** — `ConcurrentHashMap`s, never

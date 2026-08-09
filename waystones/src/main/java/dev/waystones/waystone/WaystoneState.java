@@ -63,8 +63,16 @@ public class WaystoneState extends PersistentState {
         return get(name) != null;
     }
 
+    public boolean isEmpty() {
+        return byName.isEmpty();
+    }
+
     /** The waystone whose structure occupies this position — any of its blocks, not just its base. */
     public Waystone at(Identifier dimension, BlockPos pos) {
+        if (byPos.isEmpty()) {
+            // Every right-click on every block reaches here; skip building a key for nothing.
+            return null;
+        }
         String name = byPos.get(new PosKey(dimension, pos.toImmutable()));
         return name == null ? null : byName.get(name);
     }

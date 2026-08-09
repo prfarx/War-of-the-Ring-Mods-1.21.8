@@ -36,7 +36,9 @@ public final class InteractionClassifier {
                 || block instanceof AbstractRedstoneGateBlock || block instanceof DaylightDetectorBlock) {
             return InteractionType.REDSTONE;
         }
-        if (world.getBlockEntity(pos) instanceof Inventory) {
+        // Gated on the state's own cached flag: this runs on every right-click on every block, and
+        // getBlockEntity is a chunk lookup that can only ever answer for a state that declares one.
+        if (state.hasBlockEntity() && world.getBlockEntity(pos) instanceof Inventory) {
             return InteractionType.CONTAINER;
         }
         return InteractionType.OTHER_INTERACT;

@@ -40,7 +40,11 @@ import net.minecraft.world.chunk.WorldChunk;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongList;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 
 import java.util.ArrayDeque;
@@ -52,7 +56,6 @@ import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -107,21 +110,25 @@ public final class ClaimManager {
     // --- geometry -------------------------------------------------------------------------------
 
     /** True if {@code claim}'s square covers {@code (x, z)}; false once config has dropped its tier. */
-    private static boolean covers(BlockPos center, ClaimState.Claim claim, int x, int z) {
+    private static boolean covers(long center, ClaimState.Claim claim, int x, int z) {
         Config.Tier tier = Config.get().tier(claim.tier());
         return tier != null && inSquare(center, tier.size, x, z);
     }
 
-    private static boolean inSquare(BlockPos center, int size, int x, int z) {
-        return Math.abs(x - center.getX()) <= size && Math.abs(z - center.getZ()) <= size;
+    private static boolean inSquare(long center, int size, int x, int z) {
+        return Math.abs(x - BlockPos.unpackLongX(center)) <= size
+                && Math.abs(z - BlockPos.unpackLongZ(center)) <= size;
     }
 
     /** True if any claim's square covers this position. */
     public static boolean isInsideAnyClaim(ClaimState state, BlockPos pos) {
-        for (BlockPos b : state.candidatesAt(pos.getX(), pos.getZ())) {
+        LongIterator candidates = state.candidatesAt(pos.getX(), pos.getZ()).iterator();
+        while (candidates.hasNext()) {
+            long b = candidates.nextLong();
             ClaimState.Claim claim = state.get(b);
             if (claim == null) {
-                ReinforcedClaims.LOGGER.warn("Claim chunk index references a missing record at {}", b);
+                ReinforcedClaims.LOGGER.warn("Claim chunk index references a missing record at {}",
+                        BlockPos.fromLong(b));
                 continue;
             }
             if (covers(b, claim, pos.getX(), pos.getZ())) {
@@ -137,7 +144,9 @@ public final class ClaimManager {
      */
     public static boolean crossesIntoClaim(ClaimState state, BlockPos from, BlockPos to) {
         Config config = Config.get();
-        for (BlockPos b : state.candidatesAt(to.getX(), to.getZ())) {
+        LongIterator candidates = state.candidatesAt(to.getX(), to.getZ()).iterator();
+        while (candidates.hasNext()) {
+            long b = candidates.nextLong();
             ClaimState.Claim claim = state.get(b);
             if (claim == null) {
                 continue;
@@ -166,9 +175,11 @@ public final class ClaimManager {
     }
 
     /** Claim block positions whose square covers {@code pos}. */
-    private static List<BlockPos> coveringClaims(ClaimState state, BlockPos pos) {
-        List<BlockPos> covering = new ArrayList<>();
-        for (BlockPos b : state.candidatesAt(pos.getX(), pos.getZ())) {
+    private static LongList coveringClaims(ClaimState state, BlockPos pos) {
+        LongList covering = new LongArrayList();
+        LongIterator candidates = state.candidatesAt(pos.getX(), pos.getZ()).iterator();
+        while (candidates.hasNext()) {
+            long b = candidates.nextLong();
             ClaimState.Claim claim = state.get(b);
             if (claim != null && covers(b, claim, pos.getX(), pos.getZ())) {
                 covering.add(b);
@@ -178,26 +189,29 @@ public final class ClaimManager {
     }
 
     /** Claim block positions covering any of {@code positions}, for a multi-block straddling an edge. */
-    private static List<BlockPos> coveringClaims(ClaimState state, List<BlockPos> positions) {
+    private static LongList coveringClaims(ClaimState state, List<BlockPos> positions) {
         if (positions.size() == 1) {
             return coveringClaims(state, positions.get(0));
         }
-        Set<BlockPos> union = new LinkedHashSet<>();
+        LongLinkedOpenHashSet union = new LongLinkedOpenHashSet();
         for (BlockPos pos : positions) {
             union.addAll(coveringClaims(state, pos));
         }
-        return new ArrayList<>(union);
+        return new LongArrayList(union);
     }
 
     /** Claim block positions whose square would overlap a new {@code tier} claim placed at {@code pos}. */
-    private static List<BlockPos> overlappingClaims(ClaimState state, BlockPos pos, String tier) {
+    private static LongList overlappingClaims(ClaimState state, BlockPos pos, String tier) {
         int size = Math.max(0, Config.get().tierSize(tier));
-        List<BlockPos> overlapping = new ArrayList<>();
-        Set<BlockPos> seen = new HashSet<>();
+        long self = pos.asLong();
+        LongList overlapping = new LongArrayList();
+        LongOpenHashSet seen = new LongOpenHashSet();
         for (int cx = (pos.getX() - size) >> 4; cx <= (pos.getX() + size) >> 4; cx++) {
             for (int cz = (pos.getZ() - size) >> 4; cz <= (pos.getZ() + size) >> 4; cz++) {
-                for (BlockPos b : state.candidatesAt(cx << 4, cz << 4)) {
-                    if (b.equals(pos) || !seen.add(b)) {
+                LongIterator candidates = state.candidatesAt(cx << 4, cz << 4).iterator();
+                while (candidates.hasNext()) {
+                    long b = candidates.nextLong();
+                    if (b == self || !seen.add(b)) {
                         continue;
                     }
                     ClaimState.Claim other = state.get(b);
@@ -209,7 +223,8 @@ public final class ClaimManager {
                         continue;
                     }
                     reach += size;
-                    if (Math.abs(b.getX() - pos.getX()) <= reach && Math.abs(b.getZ() - pos.getZ()) <= reach) {
+                    if (Math.abs(BlockPos.unpackLongX(b) - pos.getX()) <= reach
+                            && Math.abs(BlockPos.unpackLongZ(b) - pos.getZ()) <= reach) {
                         overlapping.add(b);
                     }
                 }
@@ -219,15 +234,16 @@ public final class ClaimManager {
     }
 
     /** The claim nearest {@code pos} among {@code positions}. */
-    private static ClaimState.Claim nearestClaim(ClaimState state, BlockPos pos, List<BlockPos> positions) {
-        BlockPos best = null;
+    private static ClaimState.Claim nearestClaim(ClaimState state, BlockPos pos, LongList positions) {
+        long best = 0;
         long bestDistance = Long.MAX_VALUE;
-        for (BlockPos b : positions) {
-            long dx = b.getX() - pos.getX();
-            long dz = b.getZ() - pos.getZ();
+        for (int i = 0; i < positions.size(); i++) {
+            long b = positions.getLong(i);
+            long dx = BlockPos.unpackLongX(b) - pos.getX();
+            long dz = BlockPos.unpackLongZ(b) - pos.getZ();
             long distance = dx * dx + dz * dz;
-            // asLong() breaks ties so the result doesn't depend on iteration order.
-            if (distance < bestDistance || (distance == bestDistance && b.asLong() < best.asLong())) {
+            // The packed position breaks ties, so the result doesn't depend on iteration order.
+            if (distance < bestDistance || (distance == bestDistance && b < best)) {
                 best = b;
                 bestDistance = distance;
             }
@@ -301,14 +317,16 @@ public final class ClaimManager {
                             rec.playerGrants(), id, type);
         }
         ClaimState state = getState(world);
-        Set<BlockPos> candidates = state.candidatesAt(pos.getX(), pos.getZ());
+        LongSet candidates = state.candidatesAt(pos.getX(), pos.getZ());
         if (candidates.isEmpty()) {
             // The common case by a wide margin: nothing indexed near this block, so nothing to check
             // and no reason to go and resolve the fellowship store.
             return true;
         }
         FellowshipState fellowships = ProtectionManager.fellowships(server);
-        for (BlockPos b : candidates) {
+        LongIterator it = candidates.iterator();
+        while (it.hasNext()) {
+            long b = it.nextLong();
             ClaimState.Claim claim = state.get(b);
             if (claim != null && covers(b, claim, pos.getX(), pos.getZ())
                     && !claim.owner().equals(id)
@@ -337,7 +355,9 @@ public final class ClaimManager {
         ClaimState state = getState(world);
         Config config = Config.get();
         int best = 0;
-        for (BlockPos b : state.candidatesAt(pos.getX(), pos.getZ())) {
+        LongIterator candidates = state.candidatesAt(pos.getX(), pos.getZ()).iterator();
+        while (candidates.hasNext()) {
+            long b = candidates.nextLong();
             ClaimState.Claim claim = state.get(b);
             if (claim == null) {
                 continue;
@@ -491,13 +511,13 @@ public final class ClaimManager {
             return false;
         }
         ClaimState state = getState(world);
-        List<BlockPos> covering = coveringClaims(state, pos);
+        LongList covering = coveringClaims(state, pos);
         if (covering.isEmpty()) {
             return false;
         }
         FellowshipState fellowships = ProtectionManager.fellowships(world.getServer());
-        for (BlockPos b : covering) {
-            if (!canAdminister(fellowships, state.get(b), id)) {
+        for (int i = 0; i < covering.size(); i++) {
+            if (!canAdminister(fellowships, state.get(covering.getLong(i)), id)) {
                 return true;
             }
         }
@@ -514,13 +534,13 @@ public final class ClaimManager {
                                                   ServerPlayerEntity player, int hp) {
         UUID id = player.getUuid();
         ClaimState state = getState(world);
-        List<BlockPos> covering = ProtectionModes.isBypassing(id) ? List.of() : coveringClaims(state, parts);
+        LongList covering = ProtectionModes.isBypassing(id) ? LongList.of() : coveringClaims(state, parts);
         if (covering.isEmpty()) {
             return new Reinforcement(Optional.of(id), List.of(), List.of(), hp, hp);
         }
         FellowshipState fellowships = ProtectionManager.fellowships(world.getServer());
-        for (BlockPos b : covering) {
-            if (!canAdminister(fellowships, state.get(b), id)) {
+        for (int i = 0; i < covering.size(); i++) {
+            if (!canAdminister(fellowships, state.get(covering.getLong(i)), id)) {
                 player.sendMessage(needsFullClaimAccess(), true);
                 return null;
             }
@@ -652,11 +672,11 @@ public final class ClaimManager {
         UUID id = player.getUuid();
         UUID owner = id;
         List<PlayerGrant> playerGrants = List.of();
-        List<BlockPos> overlapping = ProtectionModes.isBypassing(id) ? List.of() : overlappingClaims(state, pos, tier);
+        LongList overlapping = ProtectionModes.isBypassing(id) ? LongList.of() : overlappingClaims(state, pos, tier);
         if (!overlapping.isEmpty()) {
             FellowshipState fellowships = ProtectionManager.fellowships(world.getServer());
-            for (BlockPos b : overlapping) {
-                if (!canAdminister(fellowships, state.get(b), id)) {
+            for (int i = 0; i < overlapping.size(); i++) {
+                if (!canAdminister(fellowships, state.get(overlapping.getLong(i)), id)) {
                     player.sendMessage(Text.literal("Insufficient permissions")
                             .formatted(Formatting.RED), true);
                     return;
@@ -731,7 +751,7 @@ public final class ClaimManager {
         if (state.remove(claimBlockPos) == null) {
             return false;
         }
-        state.clearLogs(claimBlockPos);
+        state.clearLogs(claimBlockPos.asLong());
         INSIDE.remove(new SnitchKey(world.getRegistryKey(), claimBlockPos.toImmutable()));
         state.markDirty();
         return true;
@@ -780,18 +800,21 @@ public final class ClaimManager {
         }
         ChunkPos cp = chunk.getPos();
         List<Orphan> stale = new ArrayList<>();
-        for (BlockPos pos : state.candidatesAt(cp.getStartX(), cp.getStartZ())) {
-            if ((pos.getX() >> 4) != cp.x || (pos.getZ() >> 4) != cp.z) {
+        LongIterator candidates = state.candidatesAt(cp.getStartX(), cp.getStartZ()).iterator();
+        while (candidates.hasNext()) {
+            long packed = candidates.nextLong();
+            if ((BlockPos.unpackLongX(packed) >> 4) != cp.x || (BlockPos.unpackLongZ(packed) >> 4) != cp.z) {
                 continue;
             }
-            ClaimState.Claim claim = state.get(pos);
+            ClaimState.Claim claim = state.get(packed);
+            BlockPos pos = BlockPos.fromLong(packed);
             if (claim == null) {
                 ReinforcedClaims.LOGGER.warn("Claim chunk index references missing claim at {}", pos);
                 continue;
             }
             String reason = orphanReason(chunk, pos, claim);
             if (reason != null) {
-                stale.add(new Orphan(pos.toImmutable(), claim.tier(), claim.owner(), reason));
+                stale.add(new Orphan(pos, claim.tier(), claim.owner(), reason));
             }
         }
         for (Orphan orphan : stale) {
@@ -807,15 +830,18 @@ public final class ClaimManager {
             return 0;
         }
         List<Orphan> stale = new ArrayList<>();
-        for (Map.Entry<BlockPos, ClaimState.Claim> e : state.entries()) {
-            BlockPos pos = e.getKey();
-            WorldChunk chunk = world.getChunkManager().getWorldChunk(pos.getX() >> 4, pos.getZ() >> 4);
+        for (ObjectIterator<Long2ObjectMap.Entry<ClaimState.Claim>> it = state.fastIterator(); it.hasNext(); ) {
+            Long2ObjectMap.Entry<ClaimState.Claim> e = it.next();
+            long packed = e.getLongKey();
+            WorldChunk chunk = world.getChunkManager()
+                    .getWorldChunk(BlockPos.unpackLongX(packed) >> 4, BlockPos.unpackLongZ(packed) >> 4);
             if (chunk == null) {
                 continue;
             }
+            BlockPos pos = BlockPos.fromLong(packed);
             String reason = orphanReason(chunk, pos, e.getValue());
             if (reason != null) {
-                stale.add(new Orphan(pos.toImmutable(), e.getValue().tier(), e.getValue().owner(), reason));
+                stale.add(new Orphan(pos, e.getValue().tier(), e.getValue().owner(), reason));
             }
         }
         for (Orphan orphan : stale) {
@@ -895,10 +921,11 @@ public final class ClaimManager {
             if (state.isEmpty()) {
                 continue;
             }
-            Set<Long> seen = new LinkedHashSet<>();
-            for (Map.Entry<BlockPos, ClaimState.Claim> e : state.entries()) {
-                int cx = e.getKey().getX() >> 4;
-                int cz = e.getKey().getZ() >> 4;
+            LongLinkedOpenHashSet seen = new LongLinkedOpenHashSet();
+            for (ObjectIterator<Long2ObjectMap.Entry<ClaimState.Claim>> it = state.fastIterator(); it.hasNext(); ) {
+                long packed = it.next().getLongKey();
+                int cx = BlockPos.unpackLongX(packed) >> 4;
+                int cz = BlockPos.unpackLongZ(packed) >> 4;
                 if (seen.add(ChunkPos.toLong(cx, cz))) {
                     pending.add(new SweepChunk(world, cx, cz));
                 }
@@ -1063,14 +1090,22 @@ public final class ClaimManager {
         if (claims.isEmpty() && store.isEmpty()) {
             return;
         }
-        FellowshipState fellowships = ProtectionManager.fellowships(world.getServer());
         ChunkPos cp = chunk.getPos();
-        for (BlockPos pos : List.copyOf(claims.candidatesAt(cp.getStartX(), cp.getStartZ()))) {
-            if ((pos.getX() >> 4) == cp.x && (pos.getZ() >> 4) == cp.z) {
+        LongSet nearbyClaims = claims.candidatesAt(cp.getStartX(), cp.getStartZ());
+        LongSet reinforced = store.inChunk(cp.x, cp.z);
+        if (nearbyClaims.isEmpty() && reinforced.isEmpty()) {
+            // Nothing of ours in this chunk. Every chunk load and unload lands here, and on most
+            // maps most chunks hold neither, so this is the path worth keeping short.
+            return;
+        }
+        FellowshipState fellowships = ProtectionManager.fellowships(world.getServer());
+        // Snapshotted: pruning writes back through put(), which reindexes and so mutates these sets.
+        for (long pos : nearbyClaims.toLongArray()) {
+            if ((BlockPos.unpackLongX(pos) >> 4) == cp.x && (BlockPos.unpackLongZ(pos) >> 4) == cp.z) {
                 pruneClaim(claims, fellowships, pos);
             }
         }
-        for (long pos : store.inChunk(cp.x, cp.z).toLongArray()) {
+        for (long pos : reinforced.toLongArray()) {
             pruneReinforcement(store, fellowships, pos);
         }
     }
@@ -1084,10 +1119,10 @@ public final class ClaimManager {
      * Repairs stale fellowship grants on currently loaded claims and reinforcements, after a leave,
      * kick, or disband. Unloaded ones fall to {@link #pruneChunk}.
      *
-     * <p>Scoped to the fellowships that just changed: a record with no grant naming one of them
-     * cannot have been invalidated by this event, so it is skipped before its chunk is even looked
-     * up. Without that this walks every claim and every reinforcement in every dimension — which on
-     * a mature server is the most expensive thing a single kick can trigger.
+     * <p>Reached through each store's fellowship index, so this costs what the changed fellowships
+     * actually touched rather than a walk of every claim and every reinforcement in every dimension.
+     * The records it does reach are still repaired in full — every grant naming a fellowship their
+     * owner has left goes, not just the ones named here.
      */
     public static void pruneStaleGrants(MinecraftServer server, Collection<String> fellowshipIds) {
         if (fellowshipIds.isEmpty()) {
@@ -1096,54 +1131,30 @@ public final class ClaimManager {
         FellowshipState fellowships = ProtectionManager.fellowships(server);
         for (ServerWorld world : server.getWorlds()) {
             ClaimState claims = getState(world);
-            // Snapshotted: pruning writes back through put(), and the entry views are live.
-            List<BlockPos> staleClaims = new ArrayList<>();
-            for (Map.Entry<BlockPos, ClaimState.Claim> e : claims.entries()) {
-                if (affected(e.getValue().fellowshipGrants(), fellowshipIds) && loaded(world, e.getKey())) {
-                    staleClaims.add(e.getKey());
-                }
-            }
-            for (BlockPos pos : staleClaims) {
-                pruneClaim(claims, fellowships, pos);
-            }
-
             ReinforcementState store = ProtectionManager.reinforcements(world);
-            LongList staleRecords = new LongArrayList();
-            for (ObjectIterator<Long2ObjectMap.Entry<Reinforcement>> it = store.fastIterator(); it.hasNext(); ) {
-                Long2ObjectMap.Entry<Reinforcement> e = it.next();
-                if (affected(e.getValue().fellowshipGrants(), fellowshipIds)
-                        && loaded(world, BlockPos.unpackLongX(e.getLongKey()), BlockPos.unpackLongZ(e.getLongKey()))) {
-                    staleRecords.add(e.getLongKey());
+            for (String id : fellowshipIds) {
+                // Snapshotted: pruning writes back through put(), which reindexes and so mutates
+                // the very set being iterated.
+                for (long pos : claims.grantingTo(id).toLongArray()) {
+                    if (loaded(world, pos)) {
+                        pruneClaim(claims, fellowships, pos);
+                    }
+                }
+                for (long pos : store.grantingTo(id).toLongArray()) {
+                    if (loaded(world, pos)) {
+                        pruneReinforcement(store, fellowships, pos);
+                    }
                 }
             }
-            for (long pos : staleRecords) {
-                pruneReinforcement(store, fellowships, pos);
-            }
         }
     }
 
-    /** Whether any of {@code grants} names a fellowship that just changed. */
-    private static boolean affected(List<FellowshipGrant> grants, Collection<String> fellowshipIds) {
-        if (grants.isEmpty()) {
-            return false;
-        }
-        for (String id : fellowshipIds) {
-            if (AccessGrant.namesFellowship(grants, id)) {
-                return true;
-            }
-        }
-        return false;
+    private static boolean loaded(ServerWorld world, long pos) {
+        return world.getChunkManager()
+                .getWorldChunk(BlockPos.unpackLongX(pos) >> 4, BlockPos.unpackLongZ(pos) >> 4) != null;
     }
 
-    private static boolean loaded(ServerWorld world, BlockPos pos) {
-        return loaded(world, pos.getX(), pos.getZ());
-    }
-
-    private static boolean loaded(ServerWorld world, int x, int z) {
-        return world.getChunkManager().getWorldChunk(x >> 4, z >> 4) != null;
-    }
-
-    private static void pruneClaim(ClaimState claims, FellowshipState fellowships, BlockPos pos) {
+    private static void pruneClaim(ClaimState claims, FellowshipState fellowships, long pos) {
         ClaimState.Claim claim = claims.get(pos);
         if (claim == null || claim.fellowshipGrants().isEmpty()) {
             return;
@@ -1374,9 +1385,11 @@ public final class ClaimManager {
             UUID id = player.getUuid();
             int x = player.getBlockX();
             int z = player.getBlockZ();
-            for (BlockPos pos : state.candidatesAt(x, z)) {
-                ClaimState.Claim claim = state.get(pos);
-                if (claim == null || !claim.snitch() || !covers(pos, claim, x, z)
+            LongIterator candidates = state.candidatesAt(x, z).iterator();
+            while (candidates.hasNext()) {
+                long packed = candidates.nextLong();
+                ClaimState.Claim claim = state.get(packed);
+                if (claim == null || !claim.snitch() || !covers(packed, claim, x, z)
                         || claim.owner().equals(id)) {
                     continue;
                 }
@@ -1390,7 +1403,9 @@ public final class ClaimManager {
                     nowInside = new HashMap<>();
                     names = new HashMap<>();
                 }
-                nowInside.computeIfAbsent(pos, k -> new HashSet<>()).add(id);
+                // Only a snitch this player is actually standing in needs a key object; the rest of
+                // the scan never leaves packed form.
+                nowInside.computeIfAbsent(BlockPos.fromLong(packed), k -> new HashSet<>()).add(id);
                 names.put(id, player.getGameProfile().getName());
             }
         }
