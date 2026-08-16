@@ -10,13 +10,8 @@ import net.minecraft.util.math.Direction;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * A placed waystone: its identity and position. {@code name} is always a unique key into
- * {@link WaystoneState} even before an op names it — {@link #named} is what distinguishes a real,
- * op-chosen name (usable as a source or destination) from the placeholder assigned at placement.
- * {@link #displayEntities} are the {@code item_display} entities {@code WaystoneStructure} spawned
- * for it, kept so removal never has to re-derive the layout.
- */
+// A placed waystone: identity, position, and the display entities it spawned.
+// named = false means the name is a placeholder, not yet chosen by an op.
 public record Waystone(String name, boolean named, String skin, Identifier dimension, BlockPos pos, Direction facing,
                         List<UUID> displayEntities) {
 
@@ -30,7 +25,7 @@ public record Waystone(String name, boolean named, String skin, Identifier dimen
             Uuids.CODEC.listOf().fieldOf("displayEntities").forGetter(Waystone::displayEntities)
     ).apply(instance, Waystone::new));
 
-    /** Same waystone under a new, op-chosen name. Callers must remove the old key from {@link WaystoneState} themselves. */
+    // Same waystone under a new name; the caller removes the old key.
     public Waystone renamed(String newName) {
         return new Waystone(newName, true, skin, dimension, pos, facing, displayEntities);
     }

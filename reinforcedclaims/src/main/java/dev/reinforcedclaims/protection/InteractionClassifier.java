@@ -14,11 +14,7 @@ import net.minecraft.inventory.Inventory;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
-/**
- * Classifies a right-click use of an already-placed block into an {@link InteractionType}
- * category, for {@code /clm manage}'s per-category access grants. {@code PLACE_BREAK} isn't
- * produced here — it's assigned directly at the break/place call sites.
- */
+// Sorts a right-clicked block into an InteractionType category.
 public final class InteractionClassifier {
 
     private InteractionClassifier() {
@@ -36,8 +32,7 @@ public final class InteractionClassifier {
                 || block instanceof AbstractRedstoneGateBlock || block instanceof DaylightDetectorBlock) {
             return InteractionType.REDSTONE;
         }
-        // Gated on the state's own cached flag: this runs on every right-click on every block, and
-        // getBlockEntity is a chunk lookup that can only ever answer for a state that declares one.
+        // Gated on the cached flag: getBlockEntity is a chunk lookup on every right-click.
         if (state.hasBlockEntity() && world.getBlockEntity(pos) instanceof Inventory) {
             return InteractionType.CONTAINER;
         }

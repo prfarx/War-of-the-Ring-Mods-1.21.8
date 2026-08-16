@@ -24,24 +24,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * A fellowship's roster, reached by clicking it in {@link FellowshipListScreen}: a back button, the
- * fellowship's icon, and one row per member with their head and, for a privileged viewer, Promote
- * and Demote/Kick buttons. Every button acts in place and refreshes this screen.
- */
+// A fellowship's roster: rename/icon/invite/disband buttons and per-row promote/demote/kick.
 public final class FellowshipInfoScreen {
 
-    /** Row 1, column 1 — back to the list this was opened from. */
+    // Back to the list this was opened from.
     private static final int BACK_SLOT = 0;
-    /** Row 1, column 5 — also the button that sets the icon, for whoever may. */
+    // The icon, which doubles as the set-icon button.
     private static final int ICON_SLOT = 4;
-    /** Row 1, column 6 — beside the icon, the other half of the fellowship's identity. */
+    // Rename.
     private static final int RENAME_SLOT = 5;
-    /** Row 1, column 8 — shown only to whoever may invite here. */
+    // Invite; shown only to whoever may.
     private static final int INVITE_SLOT = 7;
-    /** Row 1, column 9 — shown only to whoever may actually disband this fellowship. */
+    // Disband; shown only to whoever may.
     private static final int DISBAND_SLOT = 8;
-    /** Row 3; row 2 is left blank. */
+    // Member rows start here; row 2 is blank.
     private static final int FIRST_MEMBER_ROW = 2;
     private static final int PAGE_SIZE = Menus.NAV_ROW - FIRST_MEMBER_ROW;
 
@@ -52,11 +48,7 @@ public final class FellowshipInfoScreen {
     private FellowshipInfoScreen() {
     }
 
-    /**
-     * Opens the roster for a fellowship the caller has already been cleared to see.
-     *
-     * @param all whether the list this was opened from was the op-gated all-fellowships view, so Back returns to it
-     */
+    // Opens the roster; all says which list Back returns to.
     public static void open(ServerPlayerEntity player, Fellowship fellowship, boolean all) {
         Menus.open(player, new SimpleNamedScreenHandlerFactory(
                 (syncId, inventory, ignored) -> new Handler(syncId, inventory, player, fellowship.id(), all),
@@ -223,7 +215,7 @@ public final class FellowshipInfoScreen {
             refreshOrClose();
         }
 
-        /** Who may change the fellowship's name and icon: only whoever created it. Bypass always may. */
+        // Name and icon belong to whoever created the fellowship; bypass always may.
         private boolean canEditIdentity() {
             if (ProtectionModes.isBypassing(player.getUuid())) {
                 return true;
@@ -231,7 +223,7 @@ public final class FellowshipInfoScreen {
             return fellowship.roleOf(player.getUuid()) == fellowship.topRole();
         }
 
-        /** Takes the icon from the item in hand, or clears it back to the default on an empty hand. */
+        // Adopts the held item as the icon; an empty hand resets it.
         private void setIcon() {
             ItemStack held = player.getMainHandStack();
             FellowshipState store = ProtectionManager.fellowships(player.getServer());
@@ -240,7 +232,7 @@ public final class FellowshipInfoScreen {
             store.markDirty();
         }
 
-        /** Asks for the new name, then comes back to this roster under it. */
+        // Asks for the new name, then returns to this roster.
         private void promptRename() {
             String id = fellowship.id();
             boolean fromAll = all;
@@ -253,7 +245,7 @@ public final class FellowshipInfoScreen {
                     });
         }
 
-        /** Back to this roster once a prompt has been answered, whether or not the action went through. */
+        // Back to this roster once a prompt is answered.
         private void reopen(String fellowshipId, boolean fromAll) {
             Fellowship live = ProtectionManager.fellowships(player.getServer()).get(fellowshipId);
             if (live != null) {
@@ -261,15 +253,14 @@ public final class FellowshipInfoScreen {
             }
         }
 
-        /** Applies the new name, re-reading the fellowship since it may have changed, or gone, while the prompt was open. */
+        // Applies the new name, re-reading the fellowship in case it changed while the prompt was open.
         private void rename(String fellowshipId, String name) {
             FellowshipState store = ProtectionManager.fellowships(player.getServer());
             Fellowship live = store.get(fellowshipId);
             if (live == null) {
                 return;
             }
-            // The /fs subcommands that still take a name (create, faction) parse it as a Brigadier
-            // quoted string, so only an unescaped " or \ can't be typed back into a command.
+            // Names are parsed as Brigadier quoted strings, so only " and \ are refused.
             for (int i = 0; i < name.length(); i++) {
                 char c = name.charAt(i);
                 if (c == '"' || c == '\\') {
@@ -287,7 +278,7 @@ public final class FellowshipInfoScreen {
                     .formatted(Formatting.GREEN), false);
         }
 
-        /** Guide and above; bypass always may. */
+        // Guide and above; bypass always may.
         private boolean canInvite() {
             if (ProtectionModes.isBypassing(player.getUuid())) {
                 return true;
@@ -296,7 +287,7 @@ public final class FellowshipInfoScreen {
             return role != null && role.canInvite();
         }
 
-        /** Asks for a name, then invites whoever it belongs to, online or not. */
+        // Asks for a name, then invites that player, online or not.
         private void promptInvite() {
             String id = fellowship.id();
             boolean fromAll = all;
@@ -309,7 +300,7 @@ public final class FellowshipInfoScreen {
                     });
         }
 
-        /** Re-reads the fellowship: it may have changed, or gone, while the prompt was open. */
+        // Re-reads the fellowship: it may have changed while the prompt was open.
         private Text invite(String fellowshipId, String name) {
             MinecraftServer server = player.getServer();
             Fellowship live = ProtectionManager.fellowships(server).get(fellowshipId);
@@ -328,8 +319,7 @@ public final class FellowshipInfoScreen {
             if (wrongFaction != null) {
                 return wrongFaction;
             }
-            // Recorded against the invitee, who answers it from /fs invites. The fellowship's display
-            // name is snapshotted alongside its id so the row still reads sensibly after a rename.
+            // Recorded against the invitee; the display name is snapshotted beside the id.
             FellowshipInvite replaced = ProtectionManager.invites(server).put(target.getId(),
                     new FellowshipInvite(live.id(), live.name(), player.getUuid(),
                             player.getGameProfile().getName(), System.currentTimeMillis()));
@@ -341,7 +331,7 @@ public final class FellowshipInfoScreen {
                     + target.getName() + " to " + live.name()).formatted(Formatting.GREEN);
         }
 
-        /** The Owner, or a faction's Administrator but not its Leaders; bypass always may. */
+        // The Owner, or a faction's Administrator but not its Leaders; bypass always may.
         private boolean canDisband() {
             if (ProtectionModes.isBypassing(player.getUuid())) {
                 return true;
@@ -362,7 +352,7 @@ public final class FellowshipInfoScreen {
             List<Fellowship.Member> members = new ArrayList<>(fellowship.members());
             members.removeIf(m -> m.id().equals(id));
             save(members);
-            // Only on a kick: this drops grants naming a fellowship the claim owner has left.
+            // Only on a kick: drops grants naming a fellowship the owner has left.
             ClaimManager.pruneStaleGrants(player.getServer(), fellowship.id());
             String name = Players.name(player.getServer(), id);
             player.sendMessage(Text.literal("Removed " + name + " from '" + fellowship.name() + "'")
@@ -381,7 +371,7 @@ public final class FellowshipInfoScreen {
         }
     }
 
-    /** Whether promoting someone to {@code next} hands the fellowship over: true only for Owner outside a faction. */
+    // Whether this promotion hands the fellowship over: only Owner, outside a faction.
     private static boolean isHandover(Fellowship fellowship, Role next) {
         return next == Role.OWNER && !fellowship.faction();
     }

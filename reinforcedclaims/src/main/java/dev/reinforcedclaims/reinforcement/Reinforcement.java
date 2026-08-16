@@ -10,15 +10,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/**
- * A reinforced block. An <b>explicit</b> reinforcement has an owner and overrides any claim covering
- * the block. A <b>base</b> one (no owner) only carries a claim's default HP, created when one of its
- * blocks is first chipped and deleted on chunk unload.
- */
+// A reinforced block. Explicit (has an owner) overrides any covering claim;
+// base (no owner) only carries a claim's default HP.
 public record Reinforcement(Optional<UUID> owner, List<FellowshipGrant> fellowshipGrants,
                              List<PlayerGrant> playerGrants, int health, int maxHealth) {
 
-    /** Sentinel for infinite/unbreakable reinforcement. */
+    // Sentinel for unbreakable.
     public static final int INFINITE = -1;
 
     public static boolean isInfinite(int hp) {
@@ -64,7 +61,7 @@ public record Reinforcement(Optional<UUID> owner, List<FellowshipGrant> fellowsh
         return !isInfinite() && health <= 0;
     }
 
-    /** Display string for the current health ("∞" for infinite). */
+    // Display string for current health.
     public String healthString() {
         return isInfinite() ? "∞" : health + "/" + maxHealth;
     }

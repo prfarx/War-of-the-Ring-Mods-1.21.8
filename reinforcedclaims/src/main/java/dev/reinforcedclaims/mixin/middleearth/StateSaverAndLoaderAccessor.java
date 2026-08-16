@@ -8,11 +8,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 import java.util.HashMap;
 import java.util.UUID;
 
-/**
- * Exposes the UUID-keyed player map behind the Middle-earth mod's save state, since its own public
- * accessor takes a {@code PlayerEntity} and can't answer for offline players. Read-only: the other
- * mod owns this data.
- */
+// Exposes Middle-earth's UUID -> player data map, so offline players resolve. Read-only.
 @Mixin(StateSaverAndLoader.class)
 public interface StateSaverAndLoaderAccessor {
 

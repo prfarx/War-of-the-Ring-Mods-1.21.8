@@ -18,12 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
-/**
- * Keeps pistons off protected blocks. A push that would carry a block across a claim's edge, or
- * move a reinforced block anywhere, is abandoned whole: the piston doesn't extend and nothing is
- * destroyed. Movement staying inside one claim is left alone, so a claim's own contraptions keep
- * working. A piston has no owner to check against, so a reinforced block is immovable outright.
- */
+// Refuses a push that crosses a claim edge or moves a reinforced block.
 @Mixin(PistonHandler.class)
 public abstract class PistonHandlerMixin {
 
@@ -50,7 +45,7 @@ public abstract class PistonHandlerMixin {
                 return;
             }
         }
-        // Blocks the push destroys rather than moves, reached from whatever advances behind them.
+        // Blocks the push destroys rather than moves.
         for (BlockPos broken : getBrokenBlocks()) {
             if (ClaimManager.isExplicitlyReinforced(reinforcements, broken)
                     || ClaimManager.crossesClaimBoundary(claims, broken.offset(dir.getOpposite()), broken)) {

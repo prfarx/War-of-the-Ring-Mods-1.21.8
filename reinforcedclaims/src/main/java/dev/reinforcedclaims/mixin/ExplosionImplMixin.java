@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.List;
 
-/** Removes protected blocks (claim territory or explicit reinforcement) from an explosion's destroy list. */
+// Removes protected blocks from an explosion's destroy list.
 @Mixin(ExplosionImpl.class)
 public abstract class ExplosionImplMixin {
 

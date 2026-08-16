@@ -20,14 +20,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Teleports a player between two waystones, gated on the config XP cost and per-player cooldown.
- * The cooldown map is transient, like {@code reinforcedclaims}'s {@code ProtectionModes} — never
- * saved, cleared on disconnect (see {@code WaystoneEvents}).
- */
+// Teleports between waystones, gated on the config XP cost and cooldown.
 public final class TeleportService {
 
-    /** Player -> the epoch second their cooldown ends. */
+    // Player -> the epoch second their cooldown ends. Never saved.
     private static final Map<UUID, Long> cooldownUntil = new ConcurrentHashMap<>();
 
     private TeleportService() {
@@ -77,7 +73,7 @@ public final class TeleportService {
                 SoundCategory.PLAYERS, 0.5f, 1.2f);
     }
 
-    /** The waystone's block, centered, offset one block in the direction it faces so travelers don't land inside it. */
+    // One block out from the waystone, in the direction it faces.
     private static Vec3d landingPoint(Waystone waystone) {
         BlockPos pos = waystone.pos();
         Direction facing = waystone.facing();

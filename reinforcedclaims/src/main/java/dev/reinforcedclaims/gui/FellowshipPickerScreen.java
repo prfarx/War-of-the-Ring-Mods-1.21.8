@@ -27,34 +27,26 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/**
- * The chest menu for choosing a fellowship, one row per fellowship. Plain use ({@code /fs faction},
- * one row per name match) is just the icon — click it to pick, since there's no rank involved.
- * Scoped use ({@code /clm assign}) adds a button per rank scope the fellowship is still offered at
- * ({@link Choice}s sharing a fellowship id land in the same row, skipping any scope already on the
- * claim) and leaves the icon inert. Display names aren't unique — see {@link Fellowship#freshId}.
- */
+// Picks a fellowship, one row each: click the icon (/fs faction name collisions),
+// or a rank-scope button (/clm assign).
 public final class FellowshipPickerScreen {
 
-    /** One fellowship per row, minus the bottom row the page arrows live on. */
+    // One fellowship per row, minus the page-arrow row.
     private static final int PAGE_SIZE = Menus.NAV_ROW;
 
     private static final int ICON_COLUMN = 0;
-    /** Widest first, same order as {@link Role#grantScopes}; a column is left empty when that scope isn't offered. */
+    // Widest scope first; a column is empty when that scope isn't offered.
     private static final Role[] RANK_COLUMNS = {Role.GUEST, Role.MEMBER, Role.GUIDE, Role.OWNER, Role.ADMINISTRATOR};
     private static final int RANK_BASE_COLUMN = 1;
 
     private FellowshipPickerScreen() {
     }
 
-    /**
-     * One offered scope: a fellowship, by id so the menu can re-read it, and the rank the button
-     * grants down to — {@link Role#GUEST} for the whole fellowship.
-     */
+    // One offered scope: a fellowship id and the rank it grants down to (GUEST = all members).
     public record Choice(String fellowship, Role minRole) {
     }
 
-    /** Asks which of {@code candidates} was meant, under a title the caller chooses. No ranks involved: click the icon to pick. */
+    // Asks which candidate was meant; click the icon to pick.
     public static void open(ServerPlayerEntity player, Text title, List<Fellowship> candidates,
                             Consumer<Fellowship> onPick) {
         List<Choice> choices = new ArrayList<>(candidates.size());
@@ -64,13 +56,8 @@ public final class FellowshipPickerScreen {
         openInternal(player, title, choices, (picked, scope) -> onPick.accept(picked), null, false);
     }
 
-    /**
-     * As above, but every scope offered on the same fellowship shares one row of rank buttons
-     * instead of a row each.
-     *
-     * @param lock the target's edit lock, already taken by the caller and released when the menu
-     *             closes; null for a chooser not bound to a block, dismissed only by hand
-     */
+    // As above, with a row of rank buttons per fellowship. lock is the caller's
+    // edit lock, released on close; null when not bound to a block.
     public static void openScoped(ServerPlayerEntity player, Text title, List<Choice> choices,
                                   BiConsumer<Fellowship, Role> onPick, AccessLocks.Key lock) {
         openInternal(player, title, choices, onPick, lock, true);
@@ -84,7 +71,7 @@ public final class FellowshipPickerScreen {
                 title));
     }
 
-    /** Disambiguates a typed name; only reached with more than one candidate. */
+    // Disambiguates a typed name.
     public static void open(ServerPlayerEntity player, String query, List<Fellowship> candidates,
                             Consumer<Fellowship> onPick) {
         open(player, Text.literal("Which '" + query + "'?").formatted(Formatting.DARK_GRAY), candidates, onPick);
@@ -94,14 +81,14 @@ public final class FellowshipPickerScreen {
 
     private static final class Handler extends PagedMenu {
 
-        /** A fellowship against the scopes still offered on it, resolved fresh on every redraw. */
+        // A fellowship and the scopes still offered on it.
         private record Row(Fellowship fellowship, Set<Role> scopes) {
         }
 
         private final List<Choice> offered;
         private final BiConsumer<Fellowship, Role> onPick;
         private final AccessLocks.Key lock;
-        /** Whether rows show rank buttons at all; false when the caller offered nothing but Guest. */
+        // Whether rows show rank buttons; false when only Guest was offered.
         private final boolean ranked;
         private List<Row> rows = List.of();
 
@@ -116,7 +103,7 @@ public final class FellowshipPickerScreen {
             refresh();
         }
 
-        /** Frees the target for the next editor as soon as this menu is out of the way. */
+        // Frees the target for the next editor.
         @Override
         public void onClosed(PlayerEntity closing) {
             super.onClosed(closing);
@@ -125,7 +112,7 @@ public final class FellowshipPickerScreen {
             }
         }
 
-        /** Closes once the player walks out of reach, freeing the target's edit lock. No target means it stays open. */
+        // Closes once the player walks out of reach; a menu with no target stays open.
         @Override
         public boolean canUse(PlayerEntity clicker) {
             return lock == null
@@ -143,7 +130,7 @@ public final class FellowshipPickerScreen {
             return rows.size();
         }
 
-        /** Groups the offered scopes by fellowship, re-read every redraw so a candidate disbanded while the menu sits open drops out of it. */
+        // Groups the offered scopes by fellowship, re-read on every redraw.
         @Override
         protected boolean reload() {
             FellowshipState store = ProtectionManager.fellowships(player.getServer());
@@ -206,7 +193,7 @@ public final class FellowshipPickerScreen {
                 rank = Role.GUEST;
             }
             click();
-            // Resumed off the click, not inside it, so the continuation is free to open its own menu.
+            // Resumed off the click, so the continuation may open its own menu.
             player.getServer().execute(() -> {
                 ScreenHandler open = player.currentScreenHandler;
                 onPick.accept(entry.fellowship(), rank);
@@ -219,12 +206,12 @@ public final class FellowshipPickerScreen {
 
     // --- menu items ------------------------------------------------------------------------------
 
-    /** The fellowship's own icon, over enough of its roster to tell it from its namesake. */
+    // The fellowship's icon, over enough roster to tell it from a namesake.
     private static ItemStack icon(MinecraftServer server, Fellowship f) {
         return Menus.stack(f.iconItem(), Menus.label(f.name(), Formatting.WHITE), List.of(Menus.kindLabel(f)));
     }
 
-    /** One rank button, coloured to match how that rank shows up elsewhere in the mod's menus. */
+    // One rank button, coloured to match that rank elsewhere.
     private static ItemStack rankStack(Fellowship f, Role rank) {
         return Menus.stack(Items.PAPER, Menus.label(f.labelOf(rank) + "+", Menus.roleColour(rank)), List.of());
     }

@@ -4,14 +4,14 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.reinforcedclaims.util.Enums;
 
-/** A snitch log line: a territory entry or exit (see {@link Type}). */
+// One snitch entry/exit line.
 public record LogEntry(long time, Type type, String player) {
 
     public enum Type {
         ENTER, EXIT
     }
 
-    /** Lenient: an unreadable type must not fail the whole {@code ClaimState} decode, so it reads as {@link Type#EXIT}. */
+    // Lenient: an unreadable type reads as EXIT rather than failing the decode.
     private static final Codec<Type> TYPE_CODEC = Enums.lenientCodec(Type.values(), Type.EXIT);
 
     public static final Codec<LogEntry> CODEC = RecordCodecBuilder.create(instance -> instance.group(

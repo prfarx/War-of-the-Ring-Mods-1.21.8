@@ -21,12 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
 
-/**
- * Moves a reinforced Middle-earth large door's records when it swings. Toggling one clears the whole
- * door and lays it out again along a different axis, which would otherwise strand the records in
- * the air where the door used to be. The state before the toggle is captured at HEAD and the move
- * applied at RETURN, so the new layout is read out of the world rather than predicted.
- */
+// Moves a large door's reinforcement records when it swings to a new layout.
 @Mixin(LargeDoorBlock.class)
 public abstract class LargeDoorBlockMixin {
 
@@ -51,7 +46,7 @@ public abstract class LargeDoorBlockMixin {
         BlockPos origin = MiddleEarthMultiBlocks.doorOrigin(pos, previous, door);
         List<BlockPos> was = MiddleEarthMultiBlocks.doorParts(origin, previous, door);
         BlockState now = world.getBlockState(origin);
-        // The door is gone entirely if it isn't at its origin any more; then the records go too.
+        // No door at the origin means it's gone; the records go too.
         List<BlockPos> is = now.isOf(door) ? MiddleEarthMultiBlocks.doorParts(origin, now, door) : List.of();
         if (was.equals(is)) {
             return;

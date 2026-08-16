@@ -34,20 +34,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * The chest menu {@code /clm manage} opens on a reinforced block or claim block: one row per
- * grantee (fellowship or individual player), with a toggle button per {@link InteractionType}
- * category and a revoke button. {@code /clm assign} only adds the entry; categories are turned on
- * here. The header row also holds the claim's name and its snitch log.
- */
+// The /clm manage menu: one row per grantee, with a toggle per category, a revoke
+// button, and the claim name and snitch log in the header.
 public final class ClaimManageScreen {
 
     private static final int HEADER_ROW = 0;
-    /** Row 1, column 4 — the claim block or shield the rest of the header hangs off. */
+    // The header's subject icon.
     private static final int HEADER_SLOT = HEADER_ROW * 9 + 3;
-    /** Row 1, column 5 — claims only, and only for whoever owns the claim. */
+    // Name; claims only, owner only.
     private static final int NAME_SLOT = HEADER_ROW * 9 + 4;
-    /** Row 1, column 6 — claims with a snitch linked; anyone who can reach this menu may read it. */
+    // Snitch log; shown once a jukebox is linked.
     private static final int LOG_SLOT = HEADER_ROW * 9 + 5;
     private static final int FIRST_GRANTEE_ROW = 1;
     private static final int PAGE_SIZE = Menus.NAV_ROW - FIRST_GRANTEE_ROW;
@@ -63,10 +59,7 @@ public final class ClaimManageScreen {
     private ClaimManageScreen() {
     }
 
-    /**
-     * Opens the menu and takes the target's edit lock, so two grantees with MODIFY_PERMISSIONS
-     * can't revoke each other from stale views of the same list. False when somebody else holds it.
-     */
+    // Opens the menu and takes the target's edit lock; false when somebody else holds it.
     public static boolean open(ServerPlayerEntity player, ClaimManager.AccessTarget target) {
         AccessLocks.Key lock = ClaimManager.lockKey(target);
         if (!AccessLocks.acquire(lock, player.getUuid())) {
@@ -78,7 +71,7 @@ public final class ClaimManageScreen {
         return true;
     }
 
-    /** A named claim titles the menu with its name; the title is fixed until the menu is reopened. */
+    // A named claim titles the menu with its name.
     private static Text title(ClaimManager.AccessTarget target) {
         if (target.reinforcement()) {
             return Text.literal("Manage Reinforcement").formatted(Formatting.DARK_GRAY);
@@ -91,7 +84,7 @@ public final class ClaimManageScreen {
 
     // --- row model --------------------------------------------------------------------------------
 
-    /** {@code fellowshipName} is display-only; null for a player-grant row. */
+    // fellowshipName is display-only; null on a player row.
     private record Row(boolean fellowship, String fellowshipId, Role minRole, String fellowshipName,
                        UUID playerId, String playerName, Set<InteractionType> allowed) {
     }
@@ -115,7 +108,7 @@ public final class ClaimManageScreen {
             refresh();
         }
 
-        /** Frees the target for the next editor as soon as this menu is out of the way. */
+        // Frees the target for the next editor.
         @Override
         public void onClosed(PlayerEntity closing) {
             super.onClosed(closing);
@@ -136,7 +129,7 @@ public final class ClaimManageScreen {
         protected boolean reload() {
             ServerWorld world = (ServerWorld) player.getWorld();
             target = ClaimManager.resolveTargetAt(world, pos, reinforcement);
-            // Closes the menu once its subject is gone or the viewer's own MODIFY_PERMISSIONS is.
+            // Closes once the subject, or the viewer's MODIFY_PERMISSIONS, is gone.
             if (target == null || !ClaimManager.canModifyPermissions(player.getServer(), target, player.getUuid())) {
                 return false;
             }
@@ -145,8 +138,7 @@ public final class ClaimManageScreen {
             List<Row> list = new ArrayList<>();
             for (FellowshipGrant g : target.fellowshipGrants()) {
                 Fellowship granted = fellowships.get(g.fellowship());
-                // A grant can outlive its fellowship: pruning only reaches loaded chunks, so a
-                // disband elsewhere leaves this row pointing at nothing until the chunk cycles.
+                // A grant can outlive its fellowship until the chunk next cycles.
                 String label = granted != null
                         ? g.scopeLabel(granted.name(), granted.faction())
                         : g.fellowship();
@@ -215,12 +207,12 @@ public final class ClaimManageScreen {
             refreshOrClose();
         }
 
-        /** The claim this menu is managing, or null when its subject is a reinforcement instead. */
+        // The claim being managed, or null when the subject is a reinforcement.
         private ClaimState.Claim claim() {
             return reinforcement ? null : ClaimManager.getState((ServerWorld) player.getWorld()).get(pos);
         }
 
-        /** Renaming is the owner's alone; MODIFY_PERMISSIONS doesn't grant it. */
+        // Renaming is the owner's alone; MODIFY_PERMISSIONS doesn't grant it.
         private boolean canRename() {
             return ClaimManager.canRenameClaim((ServerWorld) player.getWorld(), pos, player.getUuid());
         }
@@ -230,7 +222,7 @@ public final class ClaimManageScreen {
             if (claim == null) {
                 return;
             }
-            // Acted off the click, not inside it: each replaces this screen, which mustn't happen mid-click.
+            // Acted off the click: each replaces this screen, which mustn't happen mid-click.
             if (slot == NAME_SLOT && canRename()) {
                 click();
                 player.getServer().execute(() -> promptName(claim));
@@ -241,10 +233,7 @@ public final class ClaimManageScreen {
             }
         }
 
-        /**
-         * Asks for a name, then comes back to this menu under it. The prompt replaces this screen,
-         * dropping the edit lock; if somebody else takes it, reopening fails with the busy refusal.
-         */
+        // Asks for a name, then reopens this menu. The prompt drops the edit lock.
         private void promptName(ClaimState.Claim claim) {
             ClaimManager.AccessTarget reopenOn = target;
             boolean named = !claim.name().isBlank();
@@ -260,11 +249,11 @@ public final class ClaimManageScreen {
                     });
         }
 
-        /** Narrows a fellowship grant one rank at a time, wrapping back to the whole fellowship. */
+        // Narrows a fellowship grant one rank at a time, then wraps round.
         private void cycleRank(Row r) {
             Fellowship f = ProtectionManager.fellowships(player.getServer()).get(r.fellowshipId());
             Role next = r.minRole();
-            // Skip ranks this fellowship can't hold, and any already taken by another grant.
+            // Skips ranks this fellowship can't hold, and scopes another row already has.
             for (int step = 0; step < Role.grantScopes(f != null && f.faction()).size(); step++) {
                 next = nextRank(next, f != null && f.faction());
                 Role candidate = next;
@@ -278,14 +267,14 @@ public final class ClaimManageScreen {
             }
         }
 
-        /** GUEST (the whole fellowship) → MEMBER → GUIDE → OWNER → [ADMINISTRATOR] → back round. */
+        // GUEST -> MEMBER -> GUIDE -> OWNER -> [ADMINISTRATOR] -> back round.
         private static Role nextRank(Role current, boolean faction) {
             List<Role> ladder = Role.grantScopes(faction);
             int i = ladder.indexOf(current);
             return i < 0 ? Role.GUEST : ladder.get((i + 1) % ladder.size());
         }
 
-        /** Closes the menu once the player walks out of the reach that let them open it. */
+        // Closes once the player walks out of reach.
         @Override
         public boolean canUse(PlayerEntity clicker) {
             return player.getWorld().getRegistryKey().equals(lock.world())
@@ -310,7 +299,7 @@ public final class ClaimManageScreen {
             }
         }
 
-        /** Writes an edit back, unless it would revoke the editor's own way of making edits. */
+        // Writes an edit back, unless it would revoke the editor's own access to edit.
         private void save(List<FellowshipGrant> fellowshipGrants, List<PlayerGrant> playerGrants) {
             if (ClaimManager.revokesOwnModifyAccess(player.getServer(), target, player.getUuid(), fellowshipGrants, playerGrants)) {
                 return;
@@ -342,7 +331,7 @@ public final class ClaimManageScreen {
 
     // --- menu items ------------------------------------------------------------------------------
 
-    /** How a row's grantee reads in a button's lore, whichever kind of grantee it is. */
+    // How a row's grantee reads in a button's lore.
     private static String granteeName(Row r) {
         if (r.fellowship()) {
             return r.fellowshipName();

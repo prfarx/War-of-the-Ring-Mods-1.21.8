@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Loads and holds the JSON config from {@code config/waystones.json}. */
+// Loads and holds config/waystones.json.
 public final class Config {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -22,15 +22,15 @@ public final class Config {
 
     public int xpCost = 0;
     public int tpCooldownSeconds = 0;
-    /** Waystone name -> the names of every waystone it can teleport to. Directed: list both ways for round trips. */
+    // Waystone name -> its destinations. Directed: list both ways for round trips.
     public LinkedHashMap<String, List<String>> waystoneConnections = defaultConnections();
-    /** Skin id -> its block ids and rune-band appearance. Editable, and new entries add new skins. */
+    // Skin id -> its block ids and rune-band appearance.
     public LinkedHashMap<String, SkinVariant> skins = defaultSkins();
 
-    /** {@link #waystoneConnections} with every name folded to lower case, resolved once at load. */
+    // waystoneConnections, lowercased once at load.
     private transient Map<String, List<String>> normalisedConnections = Map.of();
 
-    /** One waystone skin: its base/wall/slab block ids, and its rune-band text and color. */
+    // One skin: base/wall/slab block ids plus rune text and color.
     public static final class SkinVariant {
         public String base;
         public String wall;
@@ -50,7 +50,7 @@ public final class Config {
         }
     }
 
-    /** Example connection graph seeded on first run, matching the format documented in README.md. */
+    // Example graph seeded on first run.
     private static LinkedHashMap<String, List<String>> defaultConnections() {
         LinkedHashMap<String, List<String>> map = new LinkedHashMap<>();
         map.put("bree", List.of("rivendell", "weathertop"));
@@ -103,7 +103,7 @@ public final class Config {
         instance = cfg;
     }
 
-    /** Folds names to lower case so lookups are case-insensitive; duplicate keys merge their destination lists. */
+    // Lowercases names; duplicate keys merge their destination lists.
     private static Map<String, List<String>> normalise(Map<String, List<String>> raw) {
         Map<String, List<String>> normalised = new LinkedHashMap<>();
         raw.forEach((name, destinations) -> {
@@ -126,7 +126,7 @@ public final class Config {
         return normalised;
     }
 
-    /** The lowercased names of every waystone {@code waystoneName} can teleport to, per config. */
+    // The names this waystone may teleport to.
     public List<String> destinationsFrom(String waystoneName) {
         if (waystoneName == null) {
             return List.of();

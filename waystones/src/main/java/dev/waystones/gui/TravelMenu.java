@@ -24,11 +24,7 @@ import net.minecraft.util.Formatting;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Lists the waystones {@code from} can currently send the player to: the named destinations config
- * ({@link Config#destinationsFrom}) allows from this waystone. Every click is intercepted, so nothing
- * in it is a real item.
- */
+// Chest menu of the destinations config allows from this waystone.
 public final class TravelMenu extends GenericContainerScreenHandler {
 
     private static final int ROWS = 6;

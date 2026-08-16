@@ -36,7 +36,7 @@ import java.util.concurrent.CompletableFuture;
 import static net.minecraft.server.command.CommandManager.argument;
 import static net.minecraft.server.command.CommandManager.literal;
 
-/** The {@code /fs} (fellowship) and {@code /clm} (claim) command trees. */
+// The /fs and /clm command trees.
 public final class ReinforcedClaimsCommand {
 
     private ReinforcedClaimsCommand() {
@@ -52,25 +52,25 @@ public final class ReinforcedClaimsCommand {
                                         .suggests(ReinforcedClaimsCommand::suggestFactions)
                                         .executes(ctx -> fellowshipFaction(ctx,
                                                 StringArgumentType.getString(ctx, "factionId"))))))
-                // Both invite lists are menus and take no name: each is already scoped to the caller.
+                // Both invite lists are menus, already scoped to the caller.
                 .then(literal("invites").executes(ReinforcedClaimsCommand::fellowshipInvites))
                 .then(literal("uninvite").executes(ReinforcedClaimsCommand::fellowshipUninvite))
-                // No info, icon, pvp, disband or kick: those are buttons on the roster the list opens into.
+                // info/icon/pvp/disband/kick are roster buttons, not commands.
                 .then(literal("list")
                         .executes(ctx -> fellowshipList(ctx, false))
                         .then(literal("all").requires(s -> s.hasPermissionLevel(4)).executes(ctx -> fellowshipList(ctx, true))))
-                // Same toggle as /clm bypass. Op 4, since it exposes every player's claims and fellowships at once.
+                // The same toggle as /clm bypass.
                 .then(literal("bypass").requires(s -> s.hasPermissionLevel(4)).executes(ReinforcedClaimsCommand::bypass)));
 
-        // No fellowship-by-name form and no unassign: a fellowship is chosen by pointing at it in a
-        // menu, and grants are revoked from /clm manage instead.
+        // No assign-by-name and no unassign: fellowships are picked from a menu,
+        // and grants are revoked in /clm manage.
         LiteralCommandNode<ServerCommandSource> claim = dispatcher.register(literal("clm")
                 .then(literal("assign")
                         .executes(ReinforcedClaimsCommand::claimAssignFellowship)
                         .then(argument("player", StringArgumentType.word())
                                 .suggests(ReinforcedClaimsCommand::suggestPlayers)
                                 .executes(ReinforcedClaimsCommand::claimAssignPlayer)))
-                // No name and no snitch: both are buttons in the /clm manage header instead.
+                // name and snitch are /clm manage header buttons, not commands.
                 .then(literal("manage").executes(ReinforcedClaimsCommand::claimManage))
                 .then(literal("reinforce").executes(ReinforcedClaimsCommand::claimReinforce))
                 .then(literal("bypass").requires(s -> s.hasPermissionLevel(4)).executes(ReinforcedClaimsCommand::bypass))
@@ -85,7 +85,7 @@ public final class ReinforcedClaimsCommand {
 
     // --- claim/reinforcement access editing ------------------------------------------------------
 
-    /** Bare {@code /clm assign}: pick one of your fellowships to add to the looked-at block or claim. */
+    // Bare /clm assign: pick a fellowship to add to the looked-at block or claim.
     private static int claimAssignFellowship(CommandContext<ServerCommandSource> ctx) throws CommandSyntaxException {
         ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
         Text refusal = ClaimManager.openFellowshipAssign(player);
@@ -106,7 +106,7 @@ public final class ReinforcedClaimsCommand {
         return 1;
     }
 
-    /** Opens the permission-manager GUI on the reinforced block or claim block the player is looking at. */
+    // Opens /clm manage on the block or claim being looked at.
     private static int claimManage(CommandContext<ServerCommandSource> ctx) throws CommandSyntaxException {
         ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
         ClaimManager.AccessTarget target = ClaimManager.resolveTarget(player);
@@ -124,7 +124,7 @@ public final class ReinforcedClaimsCommand {
         return 1;
     }
 
-    /** Toggles individual block reinforcement: while off, reinforcement material does nothing. */
+    // Toggles reinforce mode; while off, materials do nothing.
     private static int claimReinforce(CommandContext<ServerCommandSource> ctx) throws CommandSyntaxException {
         ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
         boolean on = ProtectionModes.toggleReinforceMode(player.getUuid());
@@ -141,7 +141,7 @@ public final class ReinforcedClaimsCommand {
         return 1;
     }
 
-    /** Toggles the protection overlay: reinforced blocks and claim boundaries drawn as wireframes. */
+    // Toggles the protection overlay.
     private static int view(CommandContext<ServerCommandSource> ctx) throws CommandSyntaxException {
         ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
         ProtectionView.Counts found = ProtectionView.toggle(player);
@@ -156,7 +156,7 @@ public final class ReinforcedClaimsCommand {
         return 1;
     }
 
-    /** Reconciles claim records against the world for every claim in an already-loaded chunk. */
+    // Reconciles claim records against the world, in loaded chunks.
     private static int claimValidate(CommandContext<ServerCommandSource> ctx) {
         ServerCommandSource source = ctx.getSource();
         int removed = 0;
@@ -171,7 +171,7 @@ public final class ReinforcedClaimsCommand {
         return total;
     }
 
-    /** As above but for every claim on the map, loading chunks a few per tick until done. */
+    // As above for the whole map, loading chunks a few per tick.
     private static int claimValidateAll(CommandContext<ServerCommandSource> ctx) {
         ServerCommandSource source = ctx.getSource();
         if (!ClaimManager.startSweep(source)) {
@@ -184,18 +184,14 @@ public final class ReinforcedClaimsCommand {
 
     // --- fellowship management -----------------------------------------------------------------------
 
-    /** {@code /fs create} — opens the same name prompt as the Create button on {@code /fs list}. */
+    // Opens the same name prompt as the Create button on /fs list.
     private static int fellowshipCreate(CommandContext<ServerCommandSource> ctx) throws CommandSyntaxException {
         FellowshipListScreen.promptCreate(ctx.getSource().getPlayerOrThrow(), false);
         return 1;
     }
 
-    /**
-     * {@code /fs faction} (op 4) — creates a faction the caller heads as its Administrator, or, when
-     * one by that name already exists, rebinds which Middle-earth faction it's open to. Blank
-     * {@code requiredFaction} means open to anyone. An existing fellowship is never converted into a
-     * faction — see {@link #factionRebind}.
-     */
+    // Creates a faction, or rebinds an existing one's required faction.
+    // An ordinary fellowship is never converted.
     private static int fellowshipFaction(CommandContext<ServerCommandSource> ctx, String requiredFaction)
             throws CommandSyntaxException {
         ServerPlayerEntity player = ctx.getSource().getPlayerOrThrow();
@@ -207,7 +203,7 @@ public final class ReinforcedClaimsCommand {
                     .formatted(Formatting.RED), false);
             return 0;
         }
-        // Op-only, so this may look server-wide. An exact id wins; otherwise the name must pick out exactly one group.
+        // Op-only, so this looks server-wide. An exact id wins over a name match.
         Fellowship existing = fellowships.get(name);
         if (existing == null) {
             List<Fellowship> named = fellowships.named(name);
@@ -230,9 +226,7 @@ public final class ReinforcedClaimsCommand {
         return 1;
     }
 
-    /**
-     * Restricts an existing faction to a different Middle-earth faction id or clears its restriction.
-     */
+    // Repoints or clears an existing faction's restriction.
     private static int factionRebind(ServerPlayerEntity player, FellowshipState fellowships,
                                      Fellowship fellowship, String requiredFaction) {
         if (!fellowship.faction()) {
@@ -266,20 +260,19 @@ public final class ReinforcedClaimsCommand {
     }
 
 
-    // Disbanding, kicking, setting the icon and toggling PvP have no commands: they're buttons on
-    // the roster and the /fs list row instead.
+    // Disband, kick, icon and PvP are menu buttons, not commands.
 
     // --- invites --------------------------------------------------------------------------------
 
-    // Inviting has no command: it's the Invite button on a fellowship's roster.
+    // Inviting is the roster's Invite button, not a command.
 
-    /** Opens the menu of invites the caller may withdraw — every one still unanswered. */
+    // Opens the menu of invites the caller may withdraw.
     private static int fellowshipUninvite(CommandContext<ServerCommandSource> ctx) throws CommandSyntaxException {
         OutgoingInviteScreen.open(ctx.getSource().getPlayerOrThrow());
         return 1;
     }
 
-    /** Opens the menu of invites waiting on the caller's answer. */
+    // Opens the menu of invites waiting on the caller's answer.
     private static int fellowshipInvites(CommandContext<ServerCommandSource> ctx) throws CommandSyntaxException {
         InviteScreen.open(ctx.getSource().getPlayerOrThrow());
         return 1;
@@ -290,13 +283,13 @@ public final class ReinforcedClaimsCommand {
         return CommandSource.suggestMatching(ctx.getSource().getPlayerNames(), builder);
     }
 
-    /** Every Middle-earth faction id somebody on this server has picked; empty when the data file is missing. */
+    // Faction ids picked on this server, for tab completion.
     private static CompletableFuture<Suggestions> suggestFactions(CommandContext<ServerCommandSource> ctx,
                                                                   SuggestionsBuilder builder) {
         return CommandSource.suggestMatching(PlayerFactionData.knownFactions(), builder);
     }
 
-    /** The profile named by the {@code player} argument, or null with the refusal already sent. */
+    // The profile the player argument names, or null with the refusal already sent.
     private static GameProfile resolveProfile(CommandContext<ServerCommandSource> ctx, ServerPlayerEntity player) {
         String name = StringArgumentType.getString(ctx, "player");
         GameProfile profile = Players.profile(ctx.getSource().getServer(), name);
@@ -306,7 +299,7 @@ public final class ReinforcedClaimsCommand {
         return profile;
     }
 
-    /** Opens a chest menu of the caller's fellowships, or every fellowship on the server for {@code all}. */
+    // Opens the caller's fellowship list, or every fellowship for all.
     private static int fellowshipList(CommandContext<ServerCommandSource> ctx, boolean all) throws CommandSyntaxException {
         FellowshipListScreen.open(ctx.getSource().getPlayerOrThrow(), all);
         return 1;

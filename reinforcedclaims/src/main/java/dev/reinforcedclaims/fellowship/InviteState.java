@@ -2,7 +2,6 @@ package dev.reinforcedclaims.fellowship;
 
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import dev.reinforcedclaims.protection.ProtectionManager;
 import net.minecraft.util.Uuids;
 import net.minecraft.world.PersistentState;
 import net.minecraft.world.PersistentStateType;
@@ -16,10 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Server-wide store of pending fellowship invites, keyed by the invited player's UUID, kept in the
- * overworld's PersistentStateManager (see {@link ProtectionManager#invites}).
- */
+// Server-wide store of unanswered invites, keyed by the invited player.
 public class InviteState extends PersistentState {
 
     public final Map<UUID, List<FellowshipInvite>> pending = new HashMap<>();
@@ -57,16 +53,16 @@ public class InviteState extends PersistentState {
             null
     );
 
-    /** The invites awaiting an answer from this player, oldest first. */
+    // The invites awaiting an answer from this player, oldest first.
     public List<FellowshipInvite> invitesFor(UUID player) {
         return List.copyOf(pending.getOrDefault(player, List.of()));
     }
 
-    /** An unanswered invite together with the player it is still waiting on. */
+    // An unanswered invite and the player it's waiting on.
     public record Outgoing(UUID player, FellowshipInvite invite) {
     }
 
-    /** Every unanswered invite to one of {@code fellowshipKeys}, oldest first. Full scan; only used to draw a menu. */
+    // Every unanswered invite to these fellowships, oldest first.
     public List<Outgoing> outgoing(Set<String> fellowshipKeys) {
         List<Outgoing> out = new ArrayList<>();
         for (Map.Entry<UUID, List<FellowshipInvite>> entry : pending.entrySet()) {
@@ -80,10 +76,7 @@ public class InviteState extends PersistentState {
         return out;
     }
 
-    /**
-     * Adds an invite, replacing any this player already had to the same fellowship; returns the one
-     * it replaced, or null if this is the first.
-     */
+    // Adds an invite, replacing any to the same fellowship; returns the replaced one.
     public FellowshipInvite put(UUID player, FellowshipInvite invite) {
         List<FellowshipInvite> list = pending.computeIfAbsent(player, k -> new ArrayList<>());
         FellowshipInvite replaced = null;
@@ -95,13 +88,13 @@ public class InviteState extends PersistentState {
                 break;
             }
         }
-        // Appended, since the list is oldest-first and this is now the newest.
+        // Appended: the list is oldest-first.
         list.add(invite);
         markDirty();
         return replaced;
     }
 
-    /** Removes and returns this player's invite to a fellowship (by its id), or null. */
+    // Removes and returns this player's invite to a fellowship.
     public FellowshipInvite remove(UUID player, String fellowshipKey) {
         List<FellowshipInvite> list = pending.get(player);
         if (list == null) {
@@ -125,7 +118,7 @@ public class InviteState extends PersistentState {
         return removed;
     }
 
-    /** Drops every outstanding invite to a fellowship. */
+    // Drops every outstanding invite to a fellowship.
     public void removeFellowship(String fellowshipKey) {
         boolean dirty = false;
         for (Iterator<Map.Entry<UUID, List<FellowshipInvite>>> it = pending.entrySet().iterator(); it.hasNext(); ) {

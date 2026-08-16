@@ -7,24 +7,24 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.world.World;
 
-/** Accessors for the persistent stores. Access and area logic lives in {@code ClaimManager}. */
+// Accessors for the persistent stores. Access logic lives in ClaimManager.
 public final class ProtectionManager {
 
     private ProtectionManager() {
     }
 
-    /** The reinforcement store for a specific dimension. */
+    // Per-dimension reinforcement store.
     public static ReinforcementState reinforcements(ServerWorld world) {
         return world.getPersistentStateManager().getOrCreate(ReinforcementState.TYPE);
     }
 
-    /** The single, server-wide fellowship store (kept in the overworld save). */
+    // Server-wide fellowship store, pinned to the overworld save.
     public static FellowshipState fellowships(MinecraftServer server) {
         ServerWorld overworld = server.getWorld(World.OVERWORLD);
         return overworld.getPersistentStateManager().getOrCreate(FellowshipState.TYPE);
     }
 
-    /** The single, server-wide store of unanswered fellowship invites (kept in the overworld save). */
+    // Server-wide store of unanswered invites, pinned to the overworld save.
     public static InviteState invites(MinecraftServer server) {
         ServerWorld overworld = server.getWorld(World.OVERWORLD);
         return overworld.getPersistentStateManager().getOrCreate(InviteState.TYPE);

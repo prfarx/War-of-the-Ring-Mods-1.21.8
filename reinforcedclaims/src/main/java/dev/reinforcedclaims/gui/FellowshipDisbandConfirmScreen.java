@@ -13,13 +13,13 @@ import net.minecraft.util.Formatting;
 
 import java.util.List;
 
-/** The "are you sure?" step between clicking Disband in {@link FellowshipInfoScreen} and it happening. */
+// The confirmation step before a Disband click takes effect.
 public final class FellowshipDisbandConfirmScreen {
 
     private FellowshipDisbandConfirmScreen() {
     }
 
-    /** Opens the confirmation prompt; {@code all} carries the caller back to the right list afterwards. */
+    // Opens the prompt; all says which list to return to.
     public static void open(ServerPlayerEntity player, Fellowship fellowship, boolean all) {
         ConfirmScreen.open(player, Text.literal("Disband " + fellowship.name() + "?").formatted(Formatting.DARK_GRAY),
                 (syncId, inventory, p) -> new Handler(syncId, inventory, p, fellowship.id(), all));

@@ -22,16 +22,13 @@ import net.minecraft.util.Formatting;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * The chest menu a player answers their fellowship invites in ({@code /fs invites}). One invite
- * per row: inviter's head, fellowship icon, accept button, decline button.
- */
+// The /fs invites menu: one invite per row, with accept and decline buttons.
 public final class InviteScreen {
 
-    /** One invite per row, minus the bottom row the page arrows live on. */
+    // One invite per row, minus the page-arrow row.
     private static final int PAGE_SIZE = Menus.NAV_ROW;
 
-    /** Columns (0-based) each part of an invite row sits in. */
+    // Columns each part of a row sits in.
     private static final int HEAD_COLUMN = 0;
     private static final int ICON_COLUMN = 1;
     private static final int ACCEPT_COLUMN = 5;
@@ -40,10 +37,7 @@ public final class InviteScreen {
     private InviteScreen() {
     }
 
-    /**
-     * Opens the menu, which stands empty rather than refusing when nothing is waiting: answering
-     * your last invite leaves you looking at the empty menu, not at a closed one.
-     */
+    // Opens the menu; an empty list stands open rather than refusing.
     public static void open(ServerPlayerEntity player) {
         Menus.open(player, new SimpleNamedScreenHandlerFactory(
                 (syncId, inventory, ignored) -> new Handler(syncId, inventory, player),
@@ -74,7 +68,7 @@ public final class InviteScreen {
         @Override
         protected boolean reload() {
             invites = ProtectionManager.invites(player.getServer()).invitesFor(player.getUuid());
-            // Never false: an empty list is a list, not a menu whose subject has gone.
+            // Never false: an empty list is still a list.
             return true;
         }
 
@@ -122,7 +116,7 @@ public final class InviteScreen {
                 ProtectionManager.invites(server).remove(player.getUuid(), invite.key());
                 return;
             }
-            // Checked again here, not just at invite time, since a faction change may have since invalidated it.
+            // Rechecked on accept: a faction change may have invalidated it since.
             Text wrongFaction = PlayerFactionData.refusal(fellowship, player.getUuid());
             if (wrongFaction != null) {
                 player.sendMessage(wrongFaction, false);
@@ -157,7 +151,7 @@ public final class InviteScreen {
 
     // --- menu items ----------------------------------------------------------------------------
 
-    /** The head of whoever sent the invite, named after them and coloured by their current rank there. */
+    // The sender's head, coloured by their current rank.
     private static ItemStack head(MinecraftServer server, FellowshipInvite invite) {
         Fellowship fellowship = Invites.fellowshipOf(server, invite);
         Role effective = Invites.senderRole(fellowship, invite.inviter());

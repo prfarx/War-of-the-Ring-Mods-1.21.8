@@ -18,15 +18,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/**
- * The chest menu {@code /fs list} and {@code /fs list all} open, and the only way into a roster. One
- * fellowship per row: its icon opens {@link FellowshipInfoScreen}, with a PvP button and, for a
- * member, Leave on the right. Disbanding is on the roster instead, where there's one fellowship to
- * misclick rather than a list. Creating a fellowship is {@code /fs create} instead of a menu button.
- */
+// The /fs list menu: one fellowship per row, with roster, PvP and Leave buttons.
 public final class FellowshipListScreen {
 
-    /** One fellowship per row, minus the bottom row the page arrows live on. */
+    // One fellowship per row, minus the page-arrow row.
     private static final int PAGE_SIZE = Menus.NAV_ROW;
 
     private static final int ICON_COLUMN = 0;
@@ -36,10 +31,7 @@ public final class FellowshipListScreen {
     private FellowshipListScreen() {
     }
 
-    /**
-     * Opens the menu, which stands empty rather than refusing when there is nothing to list: leaving
-     * or disbanding your last fellowship leaves you looking at the empty list, not at a closed menu.
-     */
+    // Opens the menu; an empty list stands open rather than refusing.
     public static void open(ServerPlayerEntity player, boolean all) {
         Menus.open(player, new SimpleNamedScreenHandlerFactory(
                 (syncId, inventory, ignored) -> new Handler(syncId, inventory, player, all),
@@ -76,7 +68,7 @@ public final class FellowshipListScreen {
                     .sorted(Comparator.comparing(Fellowship::name, String.CASE_INSENSITIVE_ORDER)
                             .thenComparing(Fellowship::id))
                     .toList();
-            // Never false: an empty list is a list, not a menu whose subject has gone.
+            // Never false: an empty list is still a list.
             return true;
         }
 
@@ -126,12 +118,12 @@ public final class FellowshipListScreen {
             refreshOrClose();
         }
 
-        /** Any member but the owner, who has no rank to leave to — they hand over or disband instead. */
+        // Any member but the owner, who hands over or disbands instead.
         private boolean canLeave(Fellowship f) {
             return f.isMember(player.getUuid()) && !f.owner().equals(player.getUuid());
         }
 
-        /** A member whose role allows it, or an op viewing a fellowship they aren't in via the {@code all} view. */
+        // A member whose role allows it, or an op in the all view.
         private boolean canTogglePvp(Fellowship f) {
             if (all && !f.isMember(player.getUuid())) {
                 return true;
@@ -153,7 +145,7 @@ public final class FellowshipListScreen {
 
     // --- creation ----------------------------------------------------------------------------------
 
-    /** Opens the create-fellowship prompt, then reopens the list under the result. */
+    // Opens the create prompt, then reopens the list.
     public static void promptCreate(ServerPlayerEntity player, boolean all) {
         TextPromptScreen.open(player,
                 Text.literal("Create fellowship").formatted(Formatting.DARK_GRAY),
@@ -164,7 +156,7 @@ public final class FellowshipListScreen {
                 });
     }
 
-    /** An ordinary fellowship the caller owns. Ids carry their own entropy, so two may share a name. */
+    // An ordinary fellowship the caller owns; two may share a name.
     private static void create(ServerPlayerEntity player, String name) {
         FellowshipState fellowships = ProtectionManager.fellowships(player.getServer());
         Fellowship created = new Fellowship(fellowships.freshId(name), name, player.getUuid(), new ArrayList<>());

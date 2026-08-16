@@ -11,11 +11,8 @@ import net.minecraft.util.Formatting;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Read-only view of which Middle-earth faction each player has picked; the other mod owns the data.
- * Without that mod, {@link #isAvailable()} reads false and the refusal checks never refuse. Faction
- * changes reach {@link FactionSync} from the mixins in {@code mixin/middleearth/}.
- */
+// Read-only view of each player's Middle-earth faction.
+// Without that mod, isAvailable() is false and no check ever refuses.
 public final class PlayerFactionData {
 
     private static final String MIDDLE_EARTH = "middle-earth";
@@ -42,31 +39,27 @@ public final class PlayerFactionData {
         });
     }
 
-    /** Whether Middle-earth is installed. False disables every faction-membership check. */
+    // Whether Middle-earth is installed.
     public static boolean isAvailable() {
         return available;
     }
 
-    /** The faction id this player has chosen, or blank if they have none (or the mod is absent). */
+    // The faction id this player chose, or blank.
     public static String factionOf(UUID id) {
         return available ? MiddleEarthFactions.factionOf(server, id) : "";
     }
 
-    /** Every faction id anyone on this server has picked, for command suggestions. */
+    // Every faction id picked on this server, for command suggestions.
     public static Set<String> knownFactions() {
         return available ? MiddleEarthFactions.knownFactions(server) : Set.of();
     }
 
-    /** Whether this player's faction lets them be in {@code fellowship}. Always true if it has no required faction. */
+    // Whether this player's faction lets them be in the fellowship.
     public static boolean qualifies(Fellowship fellowship, UUID id) {
         return !barred(fellowship, id);
     }
 
-    /**
-     * Why {@code id}'s Middle-earth faction bars them from {@code fellowship}, or null when it
-     * doesn't. Checked both when an invite is sent and again when it is accepted — the invitee's
-     * faction, or the fellowship's requirement, may have moved in between.
-     */
+    // Why the fellowship bars this player, or null. Checked on send and again on accept.
     public static Text refusal(Fellowship fellowship, UUID id) {
         if (!barred(fellowship, id)) {
             return null;
@@ -75,7 +68,7 @@ public final class PlayerFactionData {
                 + fellowship.requiredFaction()).formatted(Formatting.RED);
     }
 
-    /** Whether this fellowship's required faction shuts this player out. */
+    // Whether the required faction shuts this player out.
     private static boolean barred(Fellowship fellowship, UUID id) {
         if (!available || fellowship.requiredFaction().isBlank()) {
             return false;

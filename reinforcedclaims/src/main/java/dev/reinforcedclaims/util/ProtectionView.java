@@ -40,52 +40,37 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * The {@code /clm view} overlay: wireframes over nearby reinforced blocks, along each nearby claim's
- * boundary, and around each claim's block, resource block and linked snitch, plus a marker ring
- * floating over each claim's footprint. Every line is drawn as two flat rectangles crossing along it,
- * each doubled back to back because they are culled from behind ({@link Displays}), sent only to the
- * viewer, and each redraw diffs against what the client holds. Viewer state is transient.
- *
- * <p>The scene covers the chunk square the viewer's client holds, clipped in Y to
- * {@link #BORDER_HEIGHT} either side of them, and is rebuilt on demand rather than on a timer — see
- * {@link #tick}. Nothing in it depends on where the viewer is looking, so standing still costs
- * nothing at all.
- */
+// The /clm view overlay: wireframes over reinforced blocks, claim boundaries, claim
+// structures and marker rings, sent to one viewer as display entities. The scene covers
+// the viewer's chunk window and height band, and each redraw diffs against what the
+// client already holds. Viewer state is transient.
 public final class ProtectionView {
 
     // --- tuning ---------------------------------------------------------------------------------
 
-    /**
-     * Vertical half-extent of the scene. Bounds the boundary scan and which reinforcements are
-     * drawn; a claim's own structure and marker ring are landmarks and are exempt.
-     */
+    // Vertical half-extent of the scene. Claim structures and rings are exempt.
     private static final int BORDER_HEIGHT = 16;
 
-    /** Floor on the gap between redraws, however much moves in between. */
+    // Floor on the gap between redraws.
     private static final int MIN_REDRAW_TICKS = 2;
 
-    /** How far the viewer has to move vertically before the scene is rebuilt around their new height. */
+    // How far the viewer must climb or drop before the scene is rebuilt.
     private static final int REDRAW_Y_STEP = 8;
 
-    /** Claims whose boundary is scanned per redraw, nearest boundary first. */
+    // Claims whose boundary is scanned per redraw, nearest first.
     private static final int MAX_CLAIMS = 16;
 
-    /** How far above the tallest block in a claim its marker ring floats; also caps how high its boundary walls draw. */
+    // How far above a claim's tallest block its ring floats; also caps its wall height.
     private static final int MARKER_CLEARANCE = 4;
 
-    /** Display entities one viewer may hold at once. A line costs four of them. */
+    // Display entities one viewer may hold. A line costs four.
     private static final int MAX_PIECES = 8192;
 
-    /** Thickness of a wireframe line. */
+    // Thickness of a wireframe line.
     private static final float LINE = 0.04f;
 
-    /**
-     * How far a face is nudged along its normal, clear of the block face it would otherwise share a
-     * plane with. Wireframe edges run along the block lattice, so a face centred on one lies exactly
-     * where terrain's own faces are and the two fight over the depth buffer. Both facings of a plane
-     * move together — they are back to back, and only ever one of them is facing the viewer.
-     */
+    // How far a face is nudged clear of the terrain face sharing its plane, which the
+    // two would otherwise fight over in the depth buffer.
     private static final double DEPTH_BIAS = 0.0001;
 
 
@@ -97,31 +82,18 @@ public final class ProtectionView {
 
     // --- state ----------------------------------------------------------------------------------
 
-    /**
-     * One face of one line: a flat rectangle {@code span} blocks along {@code length} and one line
-     * thick along {@code thickness}, at its own centre. A text display's background is backface
-     * culled, so {@code flipped} is the same rectangle turned to face the other way — the two are
-     * back to back and each covers the half of the world the other can't be seen from. Keyed on
-     * every field affecting its look, and nothing here depends on the viewer, so a piece found again
-     * is one the client already holds and the diff leaves it alone.
-     */
+    // One face of one line, keyed on everything affecting its look and on nothing about
+    // the viewer, so a piece found again is one the client already holds.
     private record Piece(double x, double y, double z,
                          Wireframe.Axis length, Wireframe.Axis thickness, boolean flipped,
                          float span, int color, boolean seeThrough) {
     }
 
-    /**
-     * One claim's marker: its footprint half-extent (so a block change can be tested against the
-     * area the ring floats over), the ring height, which also caps its walls, and the segments
-     * drawn at it.
-     */
+    // One claim's marker: footprint half-extent, ring height, and the segments drawn.
     private record Marker(int size, int ceiling, List<Wireframe.Segment> segments) {
     }
 
-    /**
-     * The chunk square the viewer's client holds — the scene's horizontal extent. Whole chunks, so
-     * crossing a chunk boundary is the one horizontal move that schedules a redraw.
-     */
+    // The chunk square the client holds: the scene's horizontal extent.
     private record Window(int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ) {
 
         static Window around(ServerPlayerEntity viewer) {
@@ -155,39 +127,31 @@ public final class ProtectionView {
         }
     }
 
-    /** What one viewer's client currently holds. */
+    // What one viewer's client currently holds.
     private static final class Scene {
-        /** Piece → the network id it went out under. Unboxed: this holds up to {@link #MAX_PIECES}. */
+        // Piece -> the network id it went out under.
         final Object2IntOpenHashMap<Piece> sent = new Object2IntOpenHashMap<>();
-        /**
-         * Markers per claim block, measured once and held until something changes underneath: measuring
-         * walks the claim's whole footprint, too costly to repeat every redraw, so it is only redone
-         * when a block change inside that footprint evicts the entry (see {@link #invalidate}). Walking
-         * around the claim never re-measures it, keeping the ring still.
-         */
+        // Markers per claim block, measured once and re-measured only when a block change
+        // inside the footprint evicts the entry, so walking around never moves the ring.
         final Map<BlockPos, Marker> markers = new HashMap<>();
         RegistryKey<World> dimension;
-        /** What the last redraw was built for; the scene is stale once the viewer leaves either. */
+        // What the last redraw was built for; the scene is stale once the viewer leaves it.
         Window window;
         int y;
-        /**
-         * Bounding box of every footprint in {@link #markers}, refreshed by each redraw. Lets
-         * {@link #invalidate} reject a block change nowhere near a claim in four comparisons instead
-         * of walking the map. An eviction only ever shrinks the true union, so a box left over from
-         * the last redraw is conservative — it can only cost a walk that finds nothing.
-         */
+        // Bounding box of every cached footprint, so invalidate() can reject a distant
+        // block change in four comparisons.
         boolean anyMarkers;
         int markerMinX;
         int markerMinZ;
         int markerMaxX;
         int markerMaxZ;
 
-        /** Whether this column could fall inside any cached footprint. */
+        // Whether this column could fall inside any cached footprint.
         boolean touchesMarker(int x, int z) {
             return anyMarkers && x >= markerMinX && x <= markerMaxX && z >= markerMinZ && z <= markerMaxZ;
         }
 
-        /** Recomputes {@link #touchesMarker}'s box. Costs at most {@link #MAX_CLAIMS} steps, once per redraw. */
+        // Recomputes that box, once per redraw.
         void refreshMarkerBounds() {
             anyMarkers = false;
             markerMinX = Integer.MAX_VALUE;
@@ -204,27 +168,27 @@ public final class ProtectionView {
                 anyMarkers = true;
             }
         }
-        /** Server tick the last redraw went out on, for the {@link #MIN_REDRAW_TICKS} floor. */
+        // Server tick the last redraw went out on.
         int lastDraw;
-        /** Set by anything the scene depends on moving; cleared by the redraw that answers it. */
+        // Set when something the scene draws moves; cleared by the redraw that answers it.
         volatile boolean stale;
     }
 
-    /** The result of building a scene, before it's diffed against what was already sent. */
+    // A built scene, before it is diffed against what was already sent.
     private static final class Build {
         final Set<Piece> pieces = new LinkedHashSet<>();
-        /** Marker ring and corner drops, as whole segments. */
+        // Marker ring and corner drops, as whole segments.
         final List<Wireframe.Segment> markers = new ArrayList<>();
         int reinforced;
         int borderSegments;
         int claims;
     }
 
-    /** What one redraw found in range, whether or not all of it fit in the piece budget. */
+    // What one redraw found in range, fitted in the budget or not.
     public record Counts(int reinforced, int borderSegments, int claims, int pieces) {
     }
 
-    /** One wireframe pass: a colour, and whether its lines draw through terrain. */
+    // One wireframe pass: a colour, and whether its lines draw through terrain.
     private static final class Layer {
         final int color;
         final boolean seeThrough;
@@ -236,17 +200,14 @@ public final class ProtectionView {
         }
     }
 
-    /** A claim the viewer is close enough to outline, with the geometry the scan needs. */
+    // A claim close enough to outline, with the geometry the scan needs.
     private record InRange(BlockPos center, int size, boolean snitch, long distanceSq) {
     }
 
     private static final Map<UUID, Scene> SCENES = new ConcurrentHashMap<>();
 
-    /**
-     * Occupancy for a layer nothing in the world may hide: the claim's structure is a landmark, and
-     * has to outline in full even when it's walled in. Its own parts still merge with each other,
-     * which the outline set handles on its own.
-     */
+    // Occupancy for a layer nothing may hide: a claim's structure outlines in full even
+    // when walled in.
     private static final Wireframe.Occupancy UNBURIED = (x, y, z) -> false;
 
     private ProtectionView() {
@@ -254,7 +215,7 @@ public final class ProtectionView {
 
     // --- overlay state --------------------------------------------------------------------------
 
-    /** Turns the overlay on and returns what it found, or off, returning null. */
+    // Turns the overlay on and reports what it found, or off, returning null.
     public static Counts toggle(ServerPlayerEntity player) {
         Scene open = SCENES.remove(player.getUuid());
         if (open != null) {
@@ -266,12 +227,12 @@ public final class ProtectionView {
         return refresh(player, scene);
     }
 
-    /** Drops a viewer without sending anything, for disconnect. */
+    // Drops a viewer without sending anything, for disconnect.
     public static void stop(UUID player) {
         SCENES.remove(player);
     }
 
-    /** Clears all viewer state, e.g. on server stop. */
+    // Clears all viewer state, e.g. on server stop.
     public static void clear() {
         SCENES.clear();
         Displays.clear();
@@ -279,15 +240,8 @@ public final class ProtectionView {
 
     // --- scheduling -----------------------------------------------------------------------------
 
-    /**
-     * Marks every viewer whose scene covers this position for a redraw. Called for each block change
-     * on the server and wherever a protection record changes without one, so the overlay can sit
-     * still until something it is actually drawing moves.
-     *
-     * <p>A change inside a claim's footprint also evicts that claim's cached ring measurement, so the
-     * next redraw re-measures the height the ring floats at over the new terrain. Only a block change
-     * does this — walking around a claim reuses the measurement and leaves the ring where it is.
-     */
+    // Marks every viewer whose scene covers this position for a redraw, and evicts the
+    // cached ring measurement of any claim whose footprint holds it.
     public static void invalidate(ServerWorld world, BlockPos pos) {
         if (SCENES.isEmpty()) {
             return;
@@ -299,17 +253,15 @@ public final class ProtectionView {
             if (scene.window == null || !key.equals(scene.dimension)) {
                 continue;
             }
-            // A remeasure needs a redraw to take effect, even for a footprint reaching past the
-            // window, and it has to happen whether or not the scene is already stale — the
-            // measurement outlives the redraw. Every block change on the server reaches here, so the
-            // marker walk is fenced behind the union of the footprints it would search.
+            // A remeasure needs a redraw to take effect, even for a footprint past the window.
+            // Every block change reaches here, so the walk is fenced behind the footprint box.
             if (scene.touchesMarker(x, z) && evictMarker(scene, x, z)) {
                 scene.stale = true;
             }
             if (scene.stale) {
                 continue;
             }
-            // The Y band the scan covers, plus the row of edges that band's outermost blocks share.
+            // The Y band the scan covers, plus the edge row its outermost blocks share.
             if (scene.window.contains(x, z)
                     && Math.abs(pos.getY() - scene.y) <= BORDER_HEIGHT + 1) {
                 scene.stale = true;
@@ -317,11 +269,7 @@ public final class ProtectionView {
         }
     }
 
-    /**
-     * Drops the cached ring measurement for every claim whose footprint covers this column, so the
-     * next redraw re-measures each over the changed terrain. Runs on the server thread alongside the
-     * redraws that read the same map, so no synchronisation is needed. Returns whether anything went.
-     */
+    // Drops the cached ring measurement for every claim whose footprint covers this column.
     private static boolean evictMarker(Scene scene, int x, int z) {
         boolean evicted = false;
         Iterator<Map.Entry<BlockPos, Marker>> it = scene.markers.entrySet().iterator();
@@ -338,11 +286,7 @@ public final class ProtectionView {
         return evicted;
     }
 
-    /**
-     * Redraws the viewers whose scene has gone stale, dropping any who logged out. A viewer standing
-     * in an unchanging world is never redrawn; one whose world is changing under them is redrawn at
-     * most every {@link #MIN_REDRAW_TICKS}.
-     */
+    // Redraws the viewers whose scene has gone stale, dropping any who logged out.
     public static void tick(MinecraftServer server) {
         if (SCENES.isEmpty()) {
             return;
@@ -361,7 +305,7 @@ public final class ProtectionView {
             if (!scene.stale || now - scene.lastDraw < MIN_REDRAW_TICKS) {
                 continue;
             }
-            // Skip while the client is still working through the last redraw; the scene stays stale.
+            // Skipped while the client is still working through the last redraw.
             if (!Displays.keepingUp(player)) {
                 continue;
             }
@@ -369,7 +313,7 @@ public final class ProtectionView {
         }
     }
 
-    /** Whether the viewer has left the window, height band or dimension the last redraw was built for. */
+    // Whether the viewer has left the window, band or dimension the last redraw was built for.
     private static boolean moved(ServerPlayerEntity player, Scene scene) {
         return scene.window == null
                 || !scene.window.equals(Window.around(player))
@@ -380,14 +324,13 @@ public final class ProtectionView {
     // --- redraw ---------------------------------------------------------------------------------
 
     private static Counts refresh(ServerPlayerEntity viewer, Scene scene) {
-        // Cleared before the build, so a change landing while it runs schedules the next redraw
-        // rather than being swallowed by this one.
+        // Cleared before the build, so a change landing mid-build isn't swallowed.
         scene.stale = false;
         scene.lastDraw = viewer.getServer().getTicks();
 
         ServerWorld world = (ServerWorld) viewer.getWorld();
         if (scene.dimension != null && !scene.dimension.equals(world.getRegistryKey())) {
-            // The client drops every entity it holds on a dimension change, so nothing needs destroying.
+            // The client drops every entity on a dimension change; nothing to destroy.
             scene.sent.clear();
             scene.markers.clear();
         }
@@ -396,12 +339,11 @@ public final class ProtectionView {
         scene.y = viewer.getBlockY();
 
         Build build = build(world, scene.window, viewer.getBlockPos(), viewer.getEyePos(), scene.markers);
-        // Measured after the build, which is what populates and re-measures the markers.
+        // After the build, which is what populates and re-measures the markers.
         scene.refreshMarkerBounds();
         Set<Piece> target = build.pieces;
 
-        // One batch, in the order the client must apply it: removals, then the faces. All one frame,
-        // so nothing flickers.
+        // One batch, removals first, so the client applies it all in one frame.
         List<Packet<? super ClientPlayPacketListener>> batch = new ArrayList<>();
 
         IntArrayList gone = new IntArrayList();
@@ -442,7 +384,7 @@ public final class ProtectionView {
 
     // --- scene ----------------------------------------------------------------------------------
 
-    /** Builds every layer independently, then turns each one's surviving edges into pieces. */
+    // Builds every layer, then turns each one's surviving edges into pieces.
     private static Build build(ServerWorld world, Window window, BlockPos eye, Vec3d look,
                                Map<BlockPos, Marker> markers) {
         Build build = new Build();
@@ -450,15 +392,13 @@ public final class ProtectionView {
 
         Layer reinforced = new Layer(REINFORCED, false);
         Layer border = new Layer(CLAIM_BORDER, false);
-        // The claim's structure is a landmark: it draws through whatever has been built around it.
+        // A landmark: it draws through whatever has been built around it.
         Layer claimStructure = new Layer(CLAIM_STRUCTURE, true);
 
         reinforcedLayer(world, window, eye, occupied, reinforced, build);
         claimLayers(world, window, eye, occupied, border, claimStructure, build, markers);
 
-        // Priority order: claim structure, reinforced blocks, marker rings, then claim boundaries.
-        // It decides what the MAX_PIECES budget keeps, and which colour an edge two layers both
-        // found is drawn in — once, rather than as two lines fighting over the same space.
+        // Priority order: it decides what the budget keeps, and which colour a shared edge takes.
         Wireframe.EdgeSet drawn = new Wireframe.EdgeSet();
         drawLayer(build, claimStructure, drawn, look, occupied);
         drawLayer(build, reinforced, drawn, look, occupied);
@@ -467,10 +407,7 @@ public final class ProtectionView {
         return build;
     }
 
-    /**
-     * Every explicit reinforcement in the viewer's chunk window and height band, minus any fully
-     * buried in terrain.
-     */
+    // Every explicit reinforcement in the window and band, minus any fully buried.
     private static void reinforcedLayer(ServerWorld world, Window window, BlockPos eye,
                                         Wireframe.Occupancy occupied, Layer layer, Build build) {
         ReinforcementState store = ProtectionManager.reinforcements(world);
@@ -484,8 +421,7 @@ public final class ProtectionView {
             for (int cz = window.minChunkZ(); cz <= window.maxChunkZ(); cz++) {
                 LongIterator positions = store.inChunk(cx, cz).iterator();
                 while (positions.hasNext()) {
-                    // Packed throughout: only a position that survives the height band and the
-                    // enclosure test is worth turning into a BlockPos for the outline set.
+                    // Only a position surviving the band and enclosure tests needs a BlockPos.
                     long packed = positions.nextLong();
                     int y = BlockPos.unpackLongY(packed);
                     if (y < minY || y > maxY) {
@@ -507,22 +443,13 @@ public final class ProtectionView {
         layer.candidates.addAll(Wireframe.candidates(marked, occupied));
     }
 
-    /**
-     * Draws one layer's edges as segments, less any an earlier layer took. Subtracting before the
-     * merge, while edges are still unit length, lets a layer keep the part of a run the one above
-     * it didn't take.
-     *
-     * <p>Closest segment first, so a layer too big for {@link #MAX_PIECES} loses its farthest lines
-     * rather than whichever ones {@link Wireframe#merge} happened to emit last — its order is the
-     * packed key's, which would keep one lexicographic edge of the window and drop what's underfoot.
-     *
-     * @return how many segments the layer drew
-     */
+    // Draws one layer's edges as segments, less any an earlier layer took. Subtracts before
+    // merging, and draws closest first so a layer over budget loses its farthest lines.
     private static int drawLayer(Build build, Layer layer, Wireframe.EdgeSet drawn, Vec3d look,
                                  Wireframe.Occupancy occupied) {
         layer.candidates.subtract(drawn);
         drawn.addAll(layer.candidates);
-        // merge() hands back a fresh mutable list, so this sorts in place rather than copying it.
+        // merge() hands back a fresh mutable list, so sort it in place.
         List<Wireframe.Segment> segments = Wireframe.merge(layer.candidates);
         segments.sort(Comparator.comparingDouble(segment -> distanceSq(segment, look)));
         for (Wireframe.Segment segment : segments) {
@@ -533,11 +460,8 @@ public final class ProtectionView {
 
     // --- claim border and structure -------------------------------------------------------------
 
-    /**
-     * Every claim in range, nearest boundary first: its area's boundary (each side its own plane,
-     * see {@link BorderWireframe}) and, once the claim block is in the window, that block, its
-     * resource block, and its linked snitch.
-     */
+    // Every claim in range, nearest first: its boundary planes and, once its claim block is
+    // in the window, that block, its resource block and its snitch.
     private static void claimLayers(ServerWorld world, Window window, BlockPos eye,
                                     Wireframe.Occupancy occupied, Layer border, Layer claimStructure,
                                     Build build, Map<BlockPos, Marker> markers) {
@@ -551,7 +475,7 @@ public final class ProtectionView {
         for (InRange near : inRangeClaims(state, window, eye)) {
             BlockPos center = near.center();
             int size = near.size();
-            // The ring caps this claim's wall height, and is measured once for the life of the scene.
+            // The ring caps this claim's wall height.
             Marker marker = markers.get(center);
             if (marker == null) {
                 marker = measureMarker(world, center, size);
@@ -568,7 +492,7 @@ public final class ProtectionView {
             int fromX = Math.max(minX, window.minX());
             int toX = Math.min(maxX, window.maxX());
 
-            // Stopping one block below the ring puts the topmost wall edge exactly on it.
+            // One block below the ring puts the topmost wall edge exactly on it.
             int wallMaxY = Math.min(maxY, marker.ceiling() - 1);
 
             addPlane(border.candidates, Wireframe.Axis.X, minX, fromZ, toZ, minY, wallMaxY, window, occupied);
@@ -590,12 +514,8 @@ public final class ProtectionView {
         }
     }
 
-    /**
-     * One claim's landmark: a square ring tracing its footprint {@link #MARKER_CLEARANCE} above the
-     * tallest block it covers, plus a line dropped from each corner to the ground. Never clipped to
-     * the viewer's window or height band — it has to stay a closed square, and costs at most eight
-     * pieces.
-     */
+    // One claim's landmark: a square ring over its footprint plus a drop from each corner.
+    // Never clipped to the window or band, so it stays a closed square.
     private static Marker measureMarker(ServerWorld world, BlockPos center, int size) {
         int ringY = highest(world, center, size) + MARKER_CLEARANCE;
         int minX = center.getX() - size;
@@ -614,10 +534,7 @@ public final class ProtectionView {
         return new Marker(size, ringY, segments);
     }
 
-    /**
-     * One corner of the ring, dropped to the ground rather than the bottom of the world, keeping its
-     * distance-cull anchor near the ring. Nothing is drawn for a corner the ring has sunk to.
-     */
+    // One corner drop, stopping at the ground rather than the bottom of the world.
     private static void addDrop(List<Wireframe.Segment> into, ServerWorld world, int x, int z, int ringY, int fallback) {
         int ground = Math.max(world.getBottomY(), cornerGround(world, x, z, fallback));
         if (ringY > ground) {
@@ -625,11 +542,8 @@ public final class ProtectionView {
         }
     }
 
-    /**
-     * The surface Y under a ring corner: the lowest of the four columns meeting there, so the drop
-     * lands on the low side of sloping ground. Reads loaded chunks only, never generating terrain,
-     * and falls back to {@code fallback} where nothing is loaded.
-     */
+    // The surface Y under a ring corner: the lowest of the four columns meeting there.
+    // Reads loaded chunks only, falling back where nothing is loaded.
     private static int cornerGround(ServerWorld world, int cornerX, int cornerZ, int fallback) {
         int lowest = Integer.MAX_VALUE;
         for (int x = cornerX - 1; x <= cornerX; x++) {
@@ -643,10 +557,8 @@ public final class ProtectionView {
         return lowest == Integer.MAX_VALUE ? fallback : lowest;
     }
 
-    /**
-     * The tallest block in this claim's footprint, from the heightmaps of loaded chunks only. Seeded
-     * with the claim block's own Y, so an unloaded footprint still gets a sane ring height.
-     */
+    // The tallest block in the footprint, from loaded chunks' heightmaps, seeded with the
+    // claim block's own Y.
     private static int highest(ServerWorld world, BlockPos center, int size) {
         int top = center.getY();
         int minX = center.getX() - size;
@@ -671,12 +583,10 @@ public final class ProtectionView {
         return top;
     }
 
-    /** Claims reaching the viewer's window, nearest boundary first, capped at {@link #MAX_CLAIMS}. */
+    // Claims reaching the window, nearest boundary first, capped at MAX_CLAIMS.
     private static List<InRange> inRangeClaims(ClaimState state, Window window, BlockPos eye) {
         List<InRange> nearby = new ArrayList<>();
-        // Through the chunk index, so this costs what's nearby rather than the whole dimension's map.
-        // A claim reaching the window covers a block in it, so it is indexed under one of these
-        // chunks; the extra ring picks up one whose outer wall sits just past the window's edge.
+        // Through the chunk index, with an extra ring for a wall just past the window's edge.
         LongOpenHashSet seen = new LongOpenHashSet();
         for (int cx = window.minChunkX() - 1; cx <= window.maxChunkX() + 1; cx++) {
             for (int cz = window.minChunkZ() - 1; cz <= window.maxChunkZ() + 1; cz++) {
@@ -703,8 +613,7 @@ public final class ProtectionView {
                     if (!window.overlaps(minX - 1, maxX + 1, minZ - 1, maxZ + 1)) {
                         continue;
                     }
-                    // Only a claim that survives the window test needs a key object — it becomes the
-                    // marker cache's key and the anchor its structure is drawn around.
+                    // Only a claim surviving the window test needs a key object.
                     nearby.add(new InRange(BlockPos.fromLong(packed), size, claim.snitch(),
                             borderDistanceSq(eye, minX, maxX, minZ, maxZ)));
                 }
@@ -714,7 +623,7 @@ public final class ProtectionView {
         return nearby.size() > MAX_CLAIMS ? nearby.subList(0, MAX_CLAIMS) : nearby;
     }
 
-    /** Squared horizontal distance from the viewer to this claim's boundary wall, inside or out. */
+    // Squared horizontal distance from the viewer to a claim's wall, inside or out.
     private static long borderDistanceSq(BlockPos eye, int minX, int maxX, int minZ, int maxZ) {
         long dx = Math.max(Math.max(minX - eye.getX(), eye.getX() - (maxX + 1)), 0);
         long dz = Math.max(Math.max(minZ - eye.getZ(), eye.getZ() - (maxZ + 1)), 0);
@@ -727,15 +636,14 @@ public final class ProtectionView {
         return inside * inside;
     }
 
-    /** Scans one boundary plane into {@code into}, unless it falls outside the window or is empty. */
+    // Scans one boundary plane, unless it falls outside the window.
     private static void addPlane(Wireframe.EdgeSet into, Wireframe.Axis normal, int planeCoord,
                                  int minT, int maxT, int minY, int maxY, Window window,
                                  Wireframe.Occupancy occupied) {
         if (minT > maxT || minY > maxY) {
             return;
         }
-        // The wall's own coordinate has to be in the window too, not just the span along it. A
-        // lattice coordinate one past the window's last block still borders it.
+        // The wall's own coordinate must be in the window too, not just the span along it.
         boolean inWindow = normal == Wireframe.Axis.X
                 ? planeCoord >= window.minX() && planeCoord <= window.maxX() + 1
                 : planeCoord >= window.minZ() && planeCoord <= window.maxZ() + 1;
@@ -745,11 +653,8 @@ public final class ProtectionView {
         BorderWireframe.candidates(normal, planeCoord, minT, maxT, minY, maxY, occupied, into);
     }
 
-    /**
-     * The claim markers, in the border's colour but outside its layer. Broken back down to edges so
-     * they go through the same dedupe as everything else: a ring sits exactly on the top row of its
-     * own claim's wall, and two claims at the same height can share one.
-     */
+    // The claim markers, broken back down to edges so they go through the same dedupe:
+    // a ring sits exactly on its own wall's top row, and two claims can share one.
     private static void drawMarkers(Build build, Wireframe.EdgeSet drawn, Wireframe.Occupancy occupied) {
         Wireframe.EdgeSet edges = new Wireframe.EdgeSet();
         for (Wireframe.Segment segment : build.markers) {
@@ -762,7 +667,7 @@ public final class ProtectionView {
         }
     }
 
-    /** Squared distance from {@code point} to the nearest point on {@code segment}. */
+    // Squared distance from a point to the nearest point on a segment.
     private static double distanceSq(Wireframe.Segment segment, Vec3d point) {
         double x0 = segment.x();
         double y0 = segment.y();
@@ -786,14 +691,8 @@ public final class ProtectionView {
 
     // --- pieces ---------------------------------------------------------------------------------
 
-    /**
-     * A wireframe run as four flat rectangles, all centred on the run: two perpendicular planes
-     * crossing along it, each as a back-to-back pair so the run reads the same from every side of
-     * every one of them. All four or none — a line left part-faced by the {@link #MAX_PIECES} budget
-     * would read as a different shape rather than as a missing one. A group that doesn't fit is
-     * skipped and the next tried, so a long run near the budget's edge doesn't take shorter ones
-     * behind it down with it.
-     */
+    // A run as four rectangles: two crossing planes, each a back-to-back pair. All four or
+    // none, since a part-faced line reads as a different shape.
     private static void line(Build build, Wireframe.Segment segment, int color, boolean seeThrough,
                              Wireframe.Occupancy occupied) {
         Wireframe.Axis axis = segment.axis();
@@ -804,9 +703,8 @@ public final class ProtectionView {
 
         List<Piece> group = new ArrayList<>(4);
         for (Wireframe.Axis thickness : across(axis)) {
-            // A see-through line draws over terrain rather than fighting it for the depth buffer, so it
-            // needs no bias — and skipping it keeps the claim's structure a pure function of its own
-            // blocks, redrawn only when one of them changes rather than when a neighbour is built.
+            // A see-through line never fights the depth buffer, so it needs no bias — and
+            // skipping it keeps a claim's structure a function of its own blocks alone.
             double shift = seeThrough ? 0.0 : bias(occupied, segment, axis, thickness);
             group.add(face(x, y, z, axis, thickness, false, shift, span, color, seeThrough));
             group.add(face(x, y, z, axis, thickness, true, shift, span, color, seeThrough));
@@ -816,12 +714,8 @@ public final class ProtectionView {
         }
     }
 
-    /**
-     * Which way to nudge a plane that would otherwise sit exactly on the lattice plane terrain's own
-     * faces are on: away from whichever side of it holds more solid, so the pair clears the surface
-     * it is tracing instead of sinking behind it. Sampled at the run's midpoint — a run merged across
-     * a change in what's under it gets one answer and follows its middle.
-     */
+    // Which way to nudge a plane sitting on the lattice: away from whichever side holds
+    // more solid. Sampled at the run's midpoint.
     private static double bias(Wireframe.Occupancy occupied, Wireframe.Segment segment,
                                Wireframe.Axis axis, Wireframe.Axis thickness) {
         Wireframe.Axis normal = third(axis, thickness);
@@ -829,7 +723,7 @@ public final class ProtectionView {
         cell[axis.ordinal()] += segment.length() / 2;
         int behind = 0;
         int ahead = 0;
-        // The four blocks meeting along the edge, as the two pairs either side of the face's plane.
+        // The four blocks meeting along the edge, as the pairs either side of the plane.
         for (int side = -1; side <= 0; side++) {
             int[] probe = cell.clone();
             probe[thickness.ordinal()] += side;
@@ -845,11 +739,7 @@ public final class ProtectionView {
         return ahead > behind ? -DEPTH_BIAS : DEPTH_BIAS;
     }
 
-    /**
-     * One face of a line: its short side along {@code thickness}, turned to face one way or the
-     * other along the axis that's left, and pushed {@code shift} along that same axis to clear the
-     * terrain it traces.
-     */
+    // One face of a line, turned to face along the remaining axis and shifted clear of terrain.
     private static Piece face(double x, double y, double z, Wireframe.Axis axis,
                               Wireframe.Axis thickness, boolean flipped, double shift,
                               float span, int color, boolean seeThrough) {
@@ -861,7 +751,7 @@ public final class ProtectionView {
                 axis, thickness, flipped, span, color, seeThrough);
     }
 
-    /** The two axes perpendicular to {@code axis}. */
+    // The two axes perpendicular to this one.
     private static Wireframe.Axis[] across(Wireframe.Axis axis) {
         return switch (axis) {
             case X -> new Wireframe.Axis[]{Wireframe.Axis.Y, Wireframe.Axis.Z};
@@ -870,7 +760,7 @@ public final class ProtectionView {
         };
     }
 
-    /** The axis that is neither of these two. */
+    // The axis that is neither of these two.
     private static Wireframe.Axis third(Wireframe.Axis first, Wireframe.Axis second) {
         for (Wireframe.Axis axis : Wireframe.AXES) {
             if (axis != first && axis != second) {
@@ -882,10 +772,8 @@ public final class ProtectionView {
 
     // --- occupancy --------------------------------------------------------------------------------
 
-    /**
-     * Solid-cube lookups for one scene build. Never loads a chunk: an unloaded position reports
-     * {@link #loaded} false rather than reading as air.
-     */
+    // Solid-cube lookups for one scene build. Never loads a chunk: an unloaded position
+    // reports loaded false rather than reading as air.
     private static final class Occupancy implements Wireframe.Occupancy {
         private final ServerWorld world;
         private final Long2ByteOpenHashMap cache = new Long2ByteOpenHashMap();
@@ -920,12 +808,8 @@ public final class ProtectionView {
             return chunkAt(x >> 4, z >> 4) != null;
         }
 
-        /**
-         * Reads down to the chunk section rather than through {@link WorldChunk#getBlockState}: the
-         * boundary scan walks a whole Y column per (x, z), so the section resolves once for sixteen
-         * of these and an all-air one answers without touching a palette at all. That scan is the
-         * single most expensive thing a redraw does — see {@link BorderWireframe}.
-         */
+        // Reads down to the chunk section: the boundary scan walks a whole Y column per
+        // (x, z), so a section resolves once for sixteen of these.
         private boolean compute(int x, int y, int z) {
             if (world.isOutOfHeightLimit(y)) {
                 return false;
@@ -951,7 +835,7 @@ public final class ProtectionView {
             return state.isFullCube(world, probe);
         }
 
-        /** Caches the last chunk, since the scans walk in runs along one axis. */
+        // Caches the last chunk, since the scans walk in runs along one axis.
         private WorldChunk chunkAt(int chunkX, int chunkZ) {
             long key = ChunkPos.toLong(chunkX, chunkZ);
             if (key != chunkKey) {
@@ -964,7 +848,7 @@ public final class ProtectionView {
 
     // --- helpers --------------------------------------------------------------------------------
 
-    /** Six solid neighbours: nothing of this block is visible, so it's not worth an outline. */
+    // Six solid neighbours: nothing of this block is visible, so it needs no outline.
     private static boolean enclosed(int x, int y, int z, Wireframe.Occupancy occupied) {
         return occupied.at(x - 1, y, z) && occupied.at(x + 1, y, z)
                 && occupied.at(x, y - 1, z) && occupied.at(x, y + 1, z)

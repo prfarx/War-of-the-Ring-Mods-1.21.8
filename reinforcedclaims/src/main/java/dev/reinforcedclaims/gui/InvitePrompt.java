@@ -8,7 +8,7 @@ import net.minecraft.text.HoverEvent;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
-/** Tells a player about invites waiting on them, on login and when one arrives while they're online. */
+// Tells a player about invites waiting on them.
 public final class InvitePrompt {
 
     private InvitePrompt() {
@@ -18,11 +18,7 @@ public final class InvitePrompt {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> notifyPending(handler.getPlayer()));
     }
 
-    /**
-     * Tells the player how many invites are unanswered, with a clickable link into the menu.
-     *
-     * @return whether they had any
-     */
+    // Reports the unanswered count with a link into the menu; false when there are none.
     public static boolean notifyPending(ServerPlayerEntity player) {
         int count = ProtectionManager.invites(player.getServer()).invitesFor(player.getUuid()).size();
         if (count == 0) {

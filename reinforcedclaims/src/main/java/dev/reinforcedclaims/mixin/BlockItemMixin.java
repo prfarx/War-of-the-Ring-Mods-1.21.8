@@ -14,11 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Hooks player block placement: cancels placement inside a claim an enemy can't build in
- * (anti-pillar), or one that would reinforce a block inside a claim the player isn't trusted to
- * administer, then creates a claim or links a snitch on successful placement.
- */
+// Player block placement: anti-pillar and reinforce gates, then claim creation.
 @Mixin(BlockItem.class)
 public abstract class BlockItemMixin {
 
@@ -33,8 +29,7 @@ public abstract class BlockItemMixin {
         }
         ServerWorld world = (ServerWorld) context.getWorld();
         BlockPos pos = context.getBlockPos();
-        // Before placement, so a blocked reinforcement keeps its material. A blocked claim isn't
-        // cancelled: the block places normally and just never becomes a claim.
+        // Before placement, so a blocked reinforcement keeps its material.
         if (ClaimManager.handleEnemyPlacement(world, pos, player)
                 || ClaimManager.handleBlockedReinforcedPlacement(world, pos, player, context.getHand())) {
             cir.setReturnValue(ActionResult.FAIL);

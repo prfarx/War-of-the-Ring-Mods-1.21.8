@@ -15,20 +15,14 @@ import net.sevenstars.middleearth.block.special.forge.ForgePart;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Part layouts for the Middle-earth blocks that occupy more than one position with their own state
- * properties. That mod is a compile-only dependency, so {@code util/MultiBlock} checks it is
- * installed before touching this class, as every caller of {@link MiddleEarthFactions} does.
- *
- * <p>Its statues, spikes, icicles and tall flowers use the vanilla {@code half} property and are
- * resolved generically instead, so they never reach here.
- */
+// Part layouts for Middle-earth's large doors, artisan tables and forges.
+// Compile-only dependency: callers check the mod is installed first.
 public final class MiddleEarthMultiBlocks {
 
     private MiddleEarthMultiBlocks() {
     }
 
-    /** The positions of the object at {@code pos}, or null if it isn't one of these blocks. */
+    // The positions of the object at pos, or null if it isn't one of these blocks.
     public static List<BlockPos> parts(World world, BlockPos pos, BlockState state) {
         if (state.getBlock() instanceof LargeDoorBlock door) {
             return doorParts(doorOrigin(pos, state, door), state, door);
@@ -46,15 +40,12 @@ public final class MiddleEarthMultiBlocks {
         return null;
     }
 
-    /** Both halves, or just {@code pos} when the other one isn't actually there. */
+    // Both halves, or just pos when the other isn't there.
     private static List<BlockPos> pair(World world, BlockPos pos, BlockState state, BlockPos other) {
         return world.getBlockState(other).isOf(state.getBlock()) ? List.of(pos, other) : List.of(pos);
     }
 
-    /**
-     * The axis a large door's columns run along. A door swings around its origin column rather than
-     * rotating in place, so opening one moves every block but that column.
-     */
+    // The axis a large door's columns run along.
     public static Direction doorWidthDirection(BlockState state) {
         Direction facing = state.get(LargeDoorBlock.HORIZONTAL_FACING);
         if (state.get(LargeDoorBlock.OPEN)) {
@@ -64,14 +55,14 @@ public final class MiddleEarthMultiBlocks {
                 ? facing.rotateYClockwise() : facing.rotateYCounterclockwise();
     }
 
-    /** Where part 0 of the door {@code pos} belongs to sits — the corner the whole layout hangs off. */
+    // The corner the door's layout hangs off.
     public static BlockPos doorOrigin(BlockPos pos, BlockState state, LargeDoorBlock door) {
         int part = state.get(door.getPart());
         return pos.offset(doorWidthDirection(state).getOpposite(), part / door.getDoorHeight())
                 .down(part % door.getDoorHeight());
     }
 
-    /** Every position the door rooted at {@code origin} occupies, column by column from the bottom. */
+    // Every position the door occupies, column by column from the bottom.
     public static List<BlockPos> doorParts(BlockPos origin, BlockState state, LargeDoorBlock door) {
         Direction width = doorWidthDirection(state);
         int height = door.getDoorHeight();

@@ -19,20 +19,17 @@ import net.minecraft.util.Hand;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * A snitch's entry/exit log, shown as a written book. Not a real book: the client is told its held
- * stack is one (a slot update, then the open packet), and a resync puts the real item back. The
- * server's inventory is never touched.
- */
+// A snitch's log, shown as a written book the client is told it holds.
+// The server inventory is never touched; a resync puts the real item back.
 public final class SnitchLogBook {
 
-    /** Entries one page holds. Each takes two lines — its time, then who and which way they went. */
+    // Entries per page; each takes two lines.
     private static final int ENTRIES_PER_PAGE = 6;
 
     private SnitchLogBook() {
     }
 
-    /** Replaces whatever menu the player has open with the book. */
+    // Replaces whatever menu is open with the book.
     public static void open(ServerPlayerEntity player, String claimName, List<LogEntry> logs) {
         Menus.dropOpenScreen(player);
         ItemStack book = new ItemStack(Items.WRITTEN_BOOK);
@@ -44,7 +41,7 @@ public final class SnitchLogBook {
         player.networkHandler.sendPacket(new ScreenHandlerSlotUpdateS2CPacket(
                 player.playerScreenHandler.syncId, player.playerScreenHandler.nextRevision(), slot, book));
         player.networkHandler.sendPacket(new OpenWrittenBookS2CPacket(Hand.MAIN_HAND));
-        // Puts the real held item back, after the open packet so the client has already copied the pages out.
+        // After the open packet, so the client has already copied the pages out.
         player.playerScreenHandler.syncState();
     }
 
@@ -52,7 +49,7 @@ public final class SnitchLogBook {
 
     private static List<RawFilteredPair<Text>> pages(String claimName, List<LogEntry> logs) {
         List<RawFilteredPair<Text>> pages = new ArrayList<>();
-        // An empty root with the heading as a sibling, so appended text doesn't inherit the heading's bold style.
+        // Empty root, heading as a sibling, so later text doesn't inherit its bold style.
         MutableText page = Text.empty().append(
                 Text.literal((claimName.isBlank() ? "Snitch Log" : claimName) + "\n\n")
                         .formatted(Formatting.BOLD, Formatting.GRAY));
@@ -60,7 +57,7 @@ public final class SnitchLogBook {
             pages.add(RawFilteredPair.of(page));
             return pages;
         }
-        // The heading takes an entry's worth of room, so the first page holds one fewer.
+        // The heading costs an entry, so the first page holds one fewer.
         int room = ENTRIES_PER_PAGE - 1;
         for (LogEntry log : logs) {
             if (room == 0) {
@@ -75,7 +72,7 @@ public final class SnitchLogBook {
         return pages;
     }
 
-    /** {@code "5m ago"} over the name, so a long player name can't push the timestamp off the page. */
+    // Timestamp over the name, so a long name can't push it off the page.
     private static MutableText line(LogEntry log) {
         boolean entered = log.type() == LogEntry.Type.ENTER;
         return Text.literal(RelativeTime.compact(log.time()) + "\n").formatted(Formatting.GRAY)

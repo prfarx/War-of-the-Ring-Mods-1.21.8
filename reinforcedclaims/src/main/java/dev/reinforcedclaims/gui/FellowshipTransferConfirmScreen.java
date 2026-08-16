@@ -16,16 +16,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * The "are you sure?" step between promoting someone to Owner in {@link FellowshipInfoScreen} and
- * the handover happening: the outgoing owner steps down to Guide.
- */
+// The confirmation step before promoting someone to Owner hands the fellowship over.
 public final class FellowshipTransferConfirmScreen {
 
     private FellowshipTransferConfirmScreen() {
     }
 
-    /** Opens the confirmation prompt for handing {@code fellowship} over to {@code target}. */
+    // Opens the prompt for handing the fellowship over.
     public static void open(ServerPlayerEntity player, Fellowship fellowship, UUID target, boolean all) {
         String name = Players.name(player.getServer(), target);
         ConfirmScreen.open(player,

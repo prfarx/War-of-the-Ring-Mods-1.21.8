@@ -11,13 +11,13 @@ import net.minecraft.util.Formatting;
 
 import java.util.List;
 
-/** The decorative item stacks this mod's chest menus are built from, and how they're opened. */
+// The stacks the chest menus are built from, and how they open.
 final class Menus {
 
     private Menus() {
     }
 
-    /** Opens one of the mod's menus in place of whatever is already open. */
+    // Opens a menu in place of whatever is already open.
     static void open(ServerPlayerEntity player, NamedScreenHandlerFactory factory) {
         if (player.currentScreenHandler != player.playerScreenHandler) {
             player.onHandledScreenClosed();
@@ -32,7 +32,7 @@ final class Menus {
         return stack;
     }
 
-    /** A non-italic label. */
+    // A non-italic label.
     static Text label(String text, Formatting colour) {
         return Text.literal(text).formatted(colour).styled(style -> style.withItalic(false));
     }

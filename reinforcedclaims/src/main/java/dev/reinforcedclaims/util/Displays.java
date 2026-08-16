@@ -32,56 +32,36 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * Text display entities sent to exactly one client, never added to the world — who sees one is
- * decided by who gets the spawn packet. Each carries a single space, so the only thing it ever draws
- * is the flat coloured rectangle behind it, scaled and turned into one face of a wireframe line.
- * A face takes an arbitrary colour and can be told to draw through terrain, neither of which a block
- * display offers. Nothing about a face depends on the viewer's position, which is what lets
- * {@link ProtectionView} diff a redraw. Tracked data depends only on a face's shape and colour, so
- * it's built once per style rather than per display. Ids come from the vanilla counter
- * ({@link EntityIdAccessor}) and never collide with a real entity's.
- */
+// Text displays sent to one client and never added to the world. Each carries a single
+// space, so all it draws is its background rectangle: one face of a wireframe line.
 public final class Displays {
 
-    /** Multiplier on the client's entity render distance. */
+    // Multiplier on the client's entity render distance.
     private static final float VIEW_RANGE = 4.0f;
 
-    /** High half of every display's UUID, so ours are distinguishable and collision-free among themselves. */
+    // High half of every display's UUID, so ours don't collide.
     private static final long UUID_SALT = 0x7461_6B65_6177_6179L;
 
     // --- background geometry --------------------------------------------------------------------
     //
-    // The client draws a one-line text display's background as a rectangle spanning font pixel -1 to
-    // 9 vertically and -1 to the text's own width horizontally, all at the renderer's 0.025 scale —
-    // and it sits off to one side of the display rather than centred on it. These are that rectangle
-    // before the entity's own transformation touches it.
+    // The client's background rectangle, before the entity's own transformation.
 
-    /** Ten font pixels: the rectangle's height, whatever the text says. This axis carries a line's length. */
+    // Ten font pixels: the rectangle's height. This axis carries a line's length.
     private static final float QUAD_HEIGHT = 0.25f;
 
-    /**
-     * Five font pixels: a space's four-pixel advance plus the one of left padding. This axis only
-     * ever carries a line's thickness, so a resource pack that measures a space differently draws
-     * slightly thinner or fatter lines and changes nothing else.
-     */
+    // Five font pixels: a space's advance plus left padding. This axis carries a line's thickness.
     private static final float QUAD_WIDTH = 0.125f;
 
-    /** Where the rectangle's centre sits relative to the display, in that same unscaled space. */
+    // Where the rectangle's centre sits relative to the display.
     private static final float QUAD_CENTER_X = 0.0125f;
     private static final float QUAD_CENTER_Y = 0.125f;
 
-    /** Everything about a face that reaches the client as tracked data rather than as packet fields. */
+    // What reaches the client as tracked data rather than packet fields.
     private record Style(Wireframe.Axis length, Wireframe.Axis thickness, boolean flipped,
                          float span, float width, int color, boolean seeThrough) {
     }
 
-    /**
-     * Styles held at once. The key carries {@code span}, which takes a fresh value for every merged
-     * run length a viewer has ever seen, so this set has no natural ceiling — without a bound a
-     * long-running server accretes entries for the life of the process. Evicting the least recently
-     * used one costs a single prototype rebuild if it is ever wanted again.
-     */
+    // Cached styles. Bounded because the key carries span, which has no natural ceiling.
     private static final int MAX_STYLES = 4096;
 
     private static final Map<Style, List<DataTracker.SerializedEntry<?>>> TRACKED =
@@ -95,22 +75,22 @@ public final class Displays {
     private Displays() {
     }
 
-    /** A network id no real entity will be given. */
+    // A network id no real entity will be given.
     public static int nextId() {
         return EntityIdAccessor.reinforcedclaims$currentId().incrementAndGet();
     }
 
-    /** Drops the style cache, e.g. on server stop. */
+    // Drops the style cache, e.g. on server stop.
     public static void clear() {
         TRACKED.clear();
     }
 
     // --- delivery -------------------------------------------------------------------------------
 
-    /** Packets per bundle, leaving room for delimiters, under {@link PacketBundleHandler#MAX_PACKETS}. */
+    // Packets per bundle, leaving room for delimiters.
     private static final int BUNDLE_LIMIT = PacketBundleHandler.MAX_PACKETS - 2;
 
-    /** Sends a redraw as bundles, so the client applies each one in a single frame. Split when too big for one. */
+    // Sends a redraw as bundles, so the client applies each in one frame.
     public static void sendBundled(ServerPlayerEntity viewer, List<Packet<? super ClientPlayPacketListener>> packets) {
         for (int from = 0; from < packets.size(); from += BUNDLE_LIMIT) {
             int to = Math.min(from + BUNDLE_LIMIT, packets.size());
@@ -118,21 +98,13 @@ public final class Displays {
         }
     }
 
-    /** The packet that removes these displays from a client. */
+    // The packet that removes these displays from a client.
     public static Packet<? super ClientPlayPacketListener> destroyPacket(int[] ids) {
         return new EntitiesDestroyS2CPacket(ids);
     }
 
-    /**
-     * Queues one face of a line: a rectangle {@code span} blocks along {@code length} and
-     * {@code width} blocks along {@code thickness}, facing whichever axis is left. Position is the
-     * rectangle's centre.
-     *
-     * @param flipped   turns it to face the other way down that axis; it is culled from behind, so a
-     *                  face is only ever seen from one side and a plane takes one of each
-     * @param seeThrough whether it draws through terrain rather than being hidden by it
-     * @return false if the display type didn't resolve, so the caller shouldn't record the id
-     */
+    // Queues one face of a line, centred on pos. Faces are culled from behind, so a
+    // plane takes one of each flip. False when the display type didn't resolve.
     public static boolean addQuad(List<Packet<? super ClientPlayPacketListener>> into,
                                   ServerWorld world, int id,
                                   double x, double y, double z,
@@ -152,7 +124,7 @@ public final class Displays {
         return true;
     }
 
-    /** Whether this client is keeping up with what it's already been sent, per Netty's outbound buffer. */
+    // Whether the client is keeping up, per Netty's outbound buffer.
     public static boolean keepingUp(ServerPlayerEntity viewer) {
         ClientConnection connection = ((NetworkHandlerAccessor) viewer.networkHandler).reinforcedclaims$connection();
         Channel channel = ((ClientConnectionAccessor) connection).reinforcedclaims$channel();
@@ -161,7 +133,7 @@ public final class Displays {
 
     // --- tracked data ---------------------------------------------------------------------------
 
-    /** The tracked-data entries for one style, built once. Position travels in the spawn packet instead. */
+    // The tracked-data entries for one style, built once. Position travels in the spawn packet.
     private static List<DataTracker.SerializedEntry<?>> trackedData(ServerWorld world,
                                                                     Wireframe.Axis length, Wireframe.Axis thickness,
                                                                     boolean flipped, float span, float width,
@@ -182,10 +154,7 @@ public final class Displays {
 
     // --- nbt ------------------------------------------------------------------------------------
 
-    /**
-     * A prototype face's NBT; position stays at the origin since only the tracked-data fields matter.
-     * The text is a single space: it has no glyph, so the background rectangle is all that is drawn.
-     */
+    // A prototype face's NBT; only the tracked-data fields matter.
     private static NbtCompound nbt(Wireframe.Axis length, Wireframe.Axis thickness, boolean flipped,
                                    float span, float width, int color, boolean seeThrough) {
         NbtCompound nbt = new NbtCompound();
@@ -208,12 +177,8 @@ public final class Displays {
         return nbt;
     }
 
-    /**
-     * Scales the background rectangle to the line's span and thickness, turns it to face the right
-     * way, and pulls its centre back onto the display's own position. Minecraft composes these as
-     * translation × left rotation × scale × right rotation, so the scale is still in the rectangle's
-     * own axes while the translation is already in the world's.
-     */
+    // Scales the rectangle to the line, turns it to face the right way, and recentres it.
+    // Composed as translation x left rotation x scale x right rotation.
     private static NbtCompound transformation(Wireframe.Axis length, Wireframe.Axis thickness,
                                               boolean flipped, float span, float width) {
         float scaleX = width / QUAD_WIDTH;
@@ -230,13 +195,8 @@ public final class Displays {
         return t;
     }
 
-    /**
-     * The rotation taking the rectangle's own axes onto the world's: its height onto {@code length},
-     * its width onto {@code thickness}, and its face onto whichever axis is left. Flipping turns it
-     * half a revolution about {@code length}, which points its face the other way and leaves it in
-     * the same plane. Built as a basis rather than by hand so all twelve pairings come out
-     * right-handed by construction — negating two of the three columns leaves the determinant alone.
-     */
+    // The rotation taking the rectangle's axes onto the world's. Built as a basis so all
+    // twelve pairings come out right-handed.
     private static Quaternionf orientation(Wireframe.Axis length, Wireframe.Axis thickness, boolean flipped) {
         Vector3f up = unit(length);
         Vector3f right = unit(thickness);
@@ -257,7 +217,7 @@ public final class Displays {
         };
     }
 
-    /** Null when the entity type id doesn't resolve. */
+    // Null when the entity type id doesn't resolve.
     private static Entity build(ServerWorld world, NbtCompound nbt) {
         return EntityType.loadEntityWithPassengers(nbt, world, SpawnReason.COMMAND, entity -> entity);
     }

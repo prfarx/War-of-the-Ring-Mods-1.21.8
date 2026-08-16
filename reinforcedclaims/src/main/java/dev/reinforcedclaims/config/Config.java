@@ -23,7 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-/** Loads and holds the JSON config from {@code config/reinforcedclaims.json}. */
+// Loads and holds config/reinforcedclaims.json.
 public final class Config {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -49,20 +49,16 @@ public final class Config {
     public String defaultFellowshipIcon = "minecraft:white_banner";
     public LinkedHashMap<String, Tier> claimTiers = defaultTiers();
     public LinkedHashMap<String, Integer> reinforcementMaterials = defaultMaterials();
-    /** Named groups of block ids that form one object; see {@code util/MultiBlock}. Empty by default. */
+    // Named groups of block ids forming one object.
     public LinkedHashMap<String, List<String>> multiBlocks = new LinkedHashMap<>();
     public int multiBlockMaxParts = 64;
 
-    /** Block id → every id in its group, built from {@link #multiBlocks} at load. */
+    // Block id -> every id in its group, built at load.
     private transient Map<String, Set<String>> multiBlockIndex = Map.of();
 
-    /** {@link #claimBlock} looked up in the registry, resolved on first use. */
+    // Registry lookups, resolved on first use.
     private transient Block resolvedClaimBlock;
-
-    /** {@link #multiBlockIndex} looked up in the registry, resolved on first use. */
     private transient Map<Block, Set<Block>> resolvedMultiBlocks;
-
-    /** Each tier's resource block, and each material item, looked up in the registry on first use. */
     private transient Map<Block, String> resolvedTierBlocks;
     private transient Map<Item, Integer> resolvedMaterials;
 
@@ -137,10 +133,7 @@ public final class Config {
         instance = cfg;
     }
 
-    /**
-     * Folds every key to one case, so lookups are case-insensitive in a single map hit. Duplicates
-     * keep the first and are logged as {@code what}.
-     */
+    // Folds keys to one case so lookups are case-insensitive; duplicates keep the first.
     private static <V> LinkedHashMap<String, V> normaliseKeys(LinkedHashMap<String, V> entries,
                                                               boolean upperCase, String what) {
         LinkedHashMap<String, V> normalised = new LinkedHashMap<>();
@@ -153,11 +146,7 @@ public final class Config {
         return normalised;
     }
 
-    /**
-     * Flattens the named groups into a lookup from any member id to its whole group. Ids are
-     * lowercased to match {@link Registries} output and blanks are dropped. A one-id group is valid:
-     * it stands for an object built from one repeated block.
-     */
+    // Flattens the named groups into member id -> its whole group.
     private static Map<String, Set<String>> indexMultiBlocks(LinkedHashMap<String, List<String>> groups) {
         Map<String, Set<String>> index = new HashMap<>();
         groups.forEach((name, ids) -> {
@@ -184,10 +173,7 @@ public final class Config {
         return Math.max(1, snitchPingIntervalTicks);
     }
 
-    /**
-     * Every block forming one object with {@code block}, or null if it isn't in a configured group.
-     * Keyed by block rather than by id, so resolving a multi-block never builds a string.
-     */
+    // Every block forming one object with this one, or null if it isn't in a group.
     public Set<Block> multiBlockGroup(Block block) {
         if (resolvedMultiBlocks == null) {
             resolvedMultiBlocks = resolveMultiBlocks(multiBlockIndex);
@@ -195,10 +181,7 @@ public final class Config {
         return resolvedMultiBlocks.get(block);
     }
 
-    /**
-     * Looks the configured group ids up in the registry once. An id naming a block that isn't
-     * installed drops out; it could never have matched a block in the world anyway.
-     */
+    // Resolves the group ids once; an id no loaded mod provides drops out.
     private static Map<Block, Set<Block>> resolveMultiBlocks(Map<String, Set<String>> index) {
         // Members of one group share a Set instance, so identity keys resolve each group once.
         Map<Set<String>, Set<Block>> groups = new IdentityHashMap<>();
@@ -223,27 +206,24 @@ public final class Config {
         return blocks;
     }
 
-    /** The block a configured id names, or null when nothing is registered under it. */
+    // The block a configured id names, or null when nothing is registered under it.
     private static Block block(String id) {
         Identifier parsed = identifier(id);
         Block block = parsed != null ? Registries.BLOCK.get(parsed) : null;
         return block != null && block != Blocks.AIR ? block : null;
     }
 
-    /** Parses a hand-written id. Lowercased first, since a registry id can only ever be lower case. */
+    // Parses a hand-written id, lowercased first.
     private static Identifier identifier(String id) {
         return id != null && !id.isBlank() ? Identifier.tryParse(id.toLowerCase(Locale.ROOT)) : null;
     }
 
-    /** How far a configured group is allowed to spread before the search gives up. */
+    // How far a configured group may spread before the search gives up.
     public int multiBlockCap() {
         return Math.max(1, multiBlockMaxParts);
     }
 
-    /**
-     * The configured claim block, falling back to bone block. Resolved on first use and kept, since
-     * this is read on every block placement and the id never changes after load.
-     */
+    // The configured claim block, or the default.
     public Block claimBlock() {
         if (resolvedClaimBlock == null) {
             Block block = block(claimBlock);
@@ -252,7 +232,7 @@ public final class Config {
         return resolvedClaimBlock;
     }
 
-    /** The item a fellowship is drawn with: its own icon, else the configured default, else a shield. */
+    // A fellowship's menu icon: its own, else the configured default, else a banner.
     public Item fellowshipIcon(String icon) {
         Item item = item(icon);
         if (item == null) {
@@ -267,24 +247,24 @@ public final class Config {
         return item != null && item != Items.AIR ? item : null;
     }
 
-    /** The named tier, or null if the config no longer defines it. Matched case-insensitively. */
+    // The named tier, or null if the config no longer defines it.
     public Tier tier(String name) {
         return name != null ? claimTiers.get(name.toUpperCase(Locale.ROOT)) : null;
     }
 
-    /** A tier's half-extent, or {@code -1} if the tier doesn't exist. */
+    // A tier's half-extent, or -1 if it doesn't exist.
     public int tierSize(String name) {
         Tier t = tier(name);
         return t != null ? t.size : -1;
     }
 
-    /** Per-block default HP inside a tier's claim; {@code -1} = infinite. */
+    // Per-block default HP inside a tier's claim; -1 = infinite.
     public int tierDefaultHealth(String name) {
         Tier t = tier(name);
         return t != null ? t.defaultHealth : 0;
     }
 
-    /** The tier {@code block} creates, or null if it isn't a tier's resource block. */
+    // The tier this block creates, or null if it isn't a resource block.
     public String tierForBlock(Block block) {
         if (resolvedTierBlocks == null) {
             resolvedTierBlocks = resolveTierBlocks(claimTiers);
@@ -292,7 +272,7 @@ public final class Config {
         return resolvedTierBlocks.get(block);
     }
 
-    /** Two tiers naming the same block keep the first, matching the declaration order in the file. */
+    // Two tiers naming the same block keep the first.
     private static Map<Block, String> resolveTierBlocks(Map<String, Tier> tiers) {
         Map<Block, String> resolved = new HashMap<>();
         tiers.forEach((name, tier) -> {
@@ -304,7 +284,7 @@ public final class Config {
         return resolved;
     }
 
-    /** HP granted by an item as a reinforcement material, or null if it isn't one. */
+    // HP an item grants as a reinforcement material, or null if it isn't one.
     public Integer reinforcementForItem(Item material) {
         if (resolvedMaterials == null) {
             resolvedMaterials = resolveMaterials(reinforcementMaterials);

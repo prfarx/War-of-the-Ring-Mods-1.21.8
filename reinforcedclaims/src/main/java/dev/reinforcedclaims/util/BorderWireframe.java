@@ -1,20 +1,14 @@
 package dev.reinforcedclaims.util;
 
-/**
- * Outlines a claim boundary: a vertical, axis-aligned plane between "inside" and "outside". Four
- * quadrant blocks meet at each unit edge on the plane, as a near pair and a far pair, and an edge
- * belongs in the outline when either pair disagrees with itself. Both sides are read into a bitset
- * up front, so the scan only reads bits.
- */
+// Outlines a claim boundary: a vertical plane between inside and outside. An edge
+// survives where the blocks either side of it disagree.
 public final class BorderWireframe extends Wireframe {
 
     private BorderWireframe() {
     }
 
-    /**
-     * Solid/not-solid for every position either side of one boundary plane, as a flat bitset.
-     * {@code side} is 0 for the outside column ({@code planeCoord - 1}) and 1 for the inside one.
-     */
+    // Solid/not-solid either side of the plane, as a flat bitset.
+    // side 0 is the outside column, 1 the inside one.
     private static final class PlaneBits {
         private final int t0;
         private final int tCount;
@@ -45,16 +39,7 @@ public final class BorderWireframe extends Wireframe {
         }
     }
 
-    /**
-     * @param normal     which axis the plane is perpendicular to; {@link Axis#Y} is not supported
-     * @param planeCoord the plane's lattice coordinate along {@code normal}
-     * @param minT       inclusive lower bound of the tangential axis to scan
-     * @param maxT       inclusive upper bound of the tangential axis to scan
-     * @param minY       inclusive lower bound of Y to scan
-     * @param maxY       inclusive upper bound of Y to scan
-     * @param occupied   whether a position holds solid matter
-     * @param into       receives every surviving edge
-     */
+    // Scans one boundary plane, perpendicular to normal (never Y), and collects its edges.
     protected static void candidates(Axis normal, int planeCoord, int minT, int maxT, int minY, int maxY,
                                      Occupancy occupied, EdgeSet into) {
         if (normal == Axis.Y) {
@@ -63,7 +48,7 @@ public final class BorderWireframe extends Wireframe {
         boolean[] known = knownColumns(normal, planeCoord, minT, maxT, occupied);
         PlaneBits solid = read(normal, planeCoord, minT, maxT, minY, maxY, occupied, known);
 
-        // Horizontal edges: one per Y lattice line, shared by the cells above and below it.
+        // Horizontal edges: one per Y line, shared by the cells above and below.
         for (int t = minT; t <= maxT; t++) {
             if (!known[t - minT + 1]) {
                 continue;
@@ -78,7 +63,7 @@ public final class BorderWireframe extends Wireframe {
                 }
             }
         }
-        // Vertical edges: one per tangential lattice line, shared by the cells either side of it.
+        // Vertical edges: one per tangential line, shared by the cells either side.
         for (int t = minT; t <= maxT + 1; t++) {
             if (!known[t - minT] || !known[t - minT + 1]) {
                 continue;
@@ -95,10 +80,7 @@ public final class BorderWireframe extends Wireframe {
         }
     }
 
-    /**
-     * Reads both sides of the plane into a bitset, one probe per position, over a ring of one beyond
-     * the scan bounds. Columns the world can't answer for stay clear.
-     */
+    // Reads both sides of the plane into a bitset. Unloaded columns stay clear.
     private static PlaneBits read(Axis normal, int planeCoord, int minT, int maxT, int minY, int maxY,
                                   Occupancy occupied, boolean[] known) {
         int t0 = minT - 1;
@@ -127,10 +109,7 @@ public final class BorderWireframe extends Wireframe {
         return solid;
     }
 
-    /**
-     * Which tangential columns have real world data on both sides, indexed from {@code minT - 1}.
-     * Where the loaded world runs out, nothing is drawn rather than guessed.
-     */
+    // Which columns have world data on both sides; elsewhere nothing is drawn.
     private static boolean[] knownColumns(Axis normal, int planeCoord, int minT, int maxT, Occupancy occupied) {
         boolean[] known = new boolean[maxT - minT + 3];
         for (int i = 0; i < known.length; i++) {

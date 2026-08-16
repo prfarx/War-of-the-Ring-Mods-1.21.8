@@ -5,10 +5,7 @@ import net.minecraft.network.ClientConnection;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
-/**
- * Reaches the Netty channel behind a connection. Vanilla exposes {@code isOpen()} but not how much
- * is queued and unsent, which is what decides whether to send more of the {@code /clm view} overlay.
- */
+// Exposes the Netty channel, so the overlay can check how much is queued unsent.
 @Mixin(ClientConnection.class)
 public interface ClientConnectionAccessor {
 

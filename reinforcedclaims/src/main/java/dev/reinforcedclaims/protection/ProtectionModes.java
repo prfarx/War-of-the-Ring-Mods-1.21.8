@@ -4,10 +4,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Transient per-player state: the op bypass toggle ({@code /clm bypass}) and the individual
- * block reinforcement toggle ({@code /clm reinforce}). Not persisted.
- */
+// Per-player /clm bypass and /clm reinforce toggles. Not persisted.
 public final class ProtectionModes {
 
     private static final Set<UUID> BYPASS = ConcurrentHashMap.newKeySet();
@@ -32,7 +29,7 @@ public final class ProtectionModes {
         return toggle(REINFORCE_MODE, player);
     }
 
-    /** Flips membership; returns the state it left the player in. */
+    // Flips membership; returns the state the player is left in.
     private static boolean toggle(Set<UUID> mode, UUID player) {
         return !mode.remove(player) && mode.add(player);
     }
@@ -42,7 +39,7 @@ public final class ProtectionModes {
         REINFORCE_MODE.remove(player);
     }
 
-    /** Clears every player's transient mode state, e.g. on server stop. */
+    // Clears every player's modes, e.g. on server stop.
     public static void clear() {
         BYPASS.clear();
         REINFORCE_MODE.clear();

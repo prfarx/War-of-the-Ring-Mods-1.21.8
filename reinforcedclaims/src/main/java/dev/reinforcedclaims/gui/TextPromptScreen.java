@@ -18,49 +18,25 @@ import net.minecraft.util.Formatting;
 import java.util.List;
 import java.util.function.Consumer;
 
-/**
- * A one-line text entry, for when a menu needs typed input rather than a clickable list. Built on
- * the anvil's rename field, the only text input a vanilla client will show on the server's say-so.
- * Not an anvil otherwise: the left slot is a label, the right a confirm button, and nothing costs
- * or leaves anything.
- *
- * <p>The left item's name <em>is</em> the text the field starts on — the client mirrors one into the
- * other, so they can't be set independently. Pass the current value there when there is one (it
- * doubles as identifying what's being edited); pass {@code ""} and use {@code hint} for a subject
- * that isn't itself a value to edit, e.g. "Invite".
- */
+// One-line text entry built on the anvil's rename field. The left item's name is
+// the text the field starts on; the client mirrors one into the other.
 public final class TextPromptScreen {
 
     private TextPromptScreen() {
     }
 
-    /**
-     * Opens the prompt. {@code onSubmit} runs with whatever was typed, trimmed, once the player
-     * clicks confirm; closing the screen without confirming does nothing, and so does confirming an
-     * empty field.
-     *
-     * @param initial the item's name and the text the field starts on: the current value being
-     *                edited, or {@code ""} for a fresh answer
-     */
+    // Opens the prompt; onSubmit runs with the trimmed text on confirm.
     public static void open(ServerPlayerEntity player, Text title, String initial, Consumer<String> onSubmit) {
         open(player, title, initial, null, null, onSubmit);
     }
 
-    /**
-     * As above, with {@code hint} shown as lore under the item — for when {@code initial} is blank
-     * and doesn't itself say what's being edited.
-     */
+    // As above, with hint shown as lore under the item.
     public static void open(ServerPlayerEntity player, Text title, String initial, String hint,
                             Consumer<String> onSubmit) {
         open(player, title, initial, hint, null, onSubmit);
     }
 
-    /**
-     * As above, but an empty field is an answer of its own, submitted as {@code ""}, for callers
-     * whose value can be cleared as well as set.
-     *
-     * @param emptyLabel lore explaining what confirming an empty field does, e.g. "Clear the name"
-     */
+    // As above, but an empty field is an answer of its own, submitted as "".
     public static void open(ServerPlayerEntity player, Text title, String initial, String hint, String emptyLabel,
                             Consumer<String> onSubmit) {
         Menus.open(player, new SimpleNamedScreenHandlerFactory(
@@ -71,14 +47,14 @@ public final class TextPromptScreen {
     private static final class Handler extends AnvilScreenHandler {
 
         private final ServerPlayerEntity player;
-        /** What confirming an empty field means, or null when an empty field is no answer at all. */
+        // What confirming an empty field means, or null when it is no answer at all.
         private final String emptyLabel;
         private final Consumer<String> onSubmit;
         private String typed;
 
         private Handler(int syncId, PlayerInventory playerInventory, ServerPlayerEntity player,
                         String initial, String hint, String emptyLabel, Consumer<String> onSubmit) {
-            // The no-context constructor, so this isn't tied to a real anvil in the world.
+            // No-context constructor: not tied to a real anvil in the world.
             super(syncId, playerInventory);
             this.player = player;
             this.emptyLabel = emptyLabel;
@@ -89,7 +65,7 @@ public final class TextPromptScreen {
             updateResult();
         }
 
-        /** Everything the client types arrives here, keystroke by keystroke. */
+        // Every keystroke arrives here.
         @Override
         public boolean setNewItemName(String name) {
             typed = name;
@@ -98,7 +74,7 @@ public final class TextPromptScreen {
             return true;
         }
 
-        /** The right-hand slot is always named "Confirm"; only its item and colour say whether it's live. */
+        // The confirm slot's item and colour say whether it is live.
         @Override
         public void updateResult() {
             String trimmed = typed.trim();
@@ -120,7 +96,7 @@ public final class TextPromptScreen {
         @Override
         protected void onTakeOutput(PlayerEntity clicker, ItemStack stack) {
             String answer = typed.trim();
-            // Cleared first: the superclass would otherwise hand the label item back on close.
+            // Cleared first: the superclass would otherwise hand the label item back.
             input.setStack(0, ItemStack.EMPTY);
             output.setStack(0, ItemStack.EMPTY);
             player.getServer().execute(() -> {
@@ -128,14 +104,14 @@ public final class TextPromptScreen {
                 if (!answer.isEmpty() || emptyLabel != null) {
                     onSubmit.accept(answer);
                 }
-                // Only dismissed here when the continuation didn't already replace this handler.
+                // Only close when the continuation didn't already replace this handler.
                 if (player.currentScreenHandler == open) {
                     player.closeHandledScreen();
                 }
             });
         }
 
-        /** Only the confirm slot is live; every other click, including on the player's own inventory, is swallowed. */
+        // Only the confirm slot is live; every other click is swallowed.
         @Override
         public void onSlotClick(int slotIndex, int button, SlotActionType actionType, PlayerEntity clicker) {
             if (slotIndex != getResultSlotIndex()) {
@@ -163,7 +139,7 @@ public final class TextPromptScreen {
             return true;
         }
 
-        /** Nothing is left in the slots to give back. */
+        // Nothing is left in the slots to give back.
         @Override
         public void onClosed(PlayerEntity closing) {
             input.setStack(0, ItemStack.EMPTY);

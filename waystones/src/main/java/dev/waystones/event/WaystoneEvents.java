@@ -25,7 +25,7 @@ import net.minecraft.util.math.Direction;
 
 import java.util.UUID;
 
-/** Registers every event hook: placement gating, right-click interaction routing, and break protection. */
+// Event hooks: placement, right-click routing, break protection.
 public final class WaystoneEvents {
 
     private WaystoneEvents() {
@@ -48,8 +48,6 @@ public final class WaystoneEvents {
         BlockPos clicked = hitResult.getBlockPos();
         Identifier dimension = serverWorld.getRegistryKey().getValue();
 
-        // Every block the structure occupies is in the position index, so a click on any of its
-        // stacked barriers resolves directly.
         Waystone existing = state.at(dimension, clicked);
         if (existing != null) {
             return onUseExisting(serverPlayer, state, existing);

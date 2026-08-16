@@ -1,7 +1,6 @@
 package dev.reinforcedclaims.fellowship;
 
 import com.mojang.serialization.Codec;
-import dev.reinforcedclaims.protection.ProtectionManager;
 import net.minecraft.world.PersistentState;
 import net.minecraft.world.PersistentStateType;
 
@@ -17,18 +16,14 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/**
- * Server-wide store of fellowships, kept in the overworld's PersistentStateManager (see
- * {@link ProtectionManager#fellowships}). Keyed by {@link Fellowship#id()}, never by display name,
- * since names aren't unique (see {@link #named}). Mutate only through {@link #put} and
- * {@link #remove} so the member index stays correct.
- */
+// Server-wide store of fellowships, keyed by id (names aren't unique).
+// Mutate only through put/remove so the member index stays correct.
 public class FellowshipState extends PersistentState {
 
-    /** Insertion-ordered so the save file doesn't reshuffle between writes. */
+    // Insertion-ordered so the save file doesn't reshuffle between writes.
     private final Map<String, Fellowship> fellowships = new LinkedHashMap<>();
 
-    /** Player → the ids of every fellowship they're in, owner included. Not serialized. */
+    // Player -> the ids of every fellowship they're in. Not serialized.
     private final Map<UUID, Set<String>> byMember = new HashMap<>();
 
     public FellowshipState() {
@@ -36,17 +31,16 @@ public class FellowshipState extends PersistentState {
 
     // --- accessors ------------------------------------------------------------------------------
 
-    /** The fellowship with this id, or null. */
     public Fellowship get(String id) {
         return id == null ? null : fellowships.get(id);
     }
 
-    /** Read-only view; mutate with {@link #put} / {@link #remove} so the member index stays in step. */
+    // Read-only view.
     public Collection<Fellowship> all() {
         return Collections.unmodifiableCollection(fellowships.values());
     }
 
-    /** Every fellowship this player belongs to, through the index rather than a full scan. */
+    // Every fellowship this player belongs to, via the index.
     public List<Fellowship> forMember(UUID player) {
         Set<String> ids = byMember.get(player);
         if (ids == null) {
@@ -62,11 +56,8 @@ public class FellowshipState extends PersistentState {
         return found;
     }
 
-    /**
-     * Fellowships with this display name, server-wide. Only for callers already cleared to see every
-     * fellowship (the op-gated {@code /fs faction}): letting a normal player look one up by name
-     * would be a way to enumerate other people's fellowships.
-     */
+    // Fellowships with this display name. Op-gated callers only: a name lookup would
+    // otherwise enumerate other players' fellowships.
     public List<Fellowship> named(String name) {
         List<Fellowship> found = new ArrayList<>(1);
         for (Fellowship fellowship : fellowships.values()) {
@@ -77,7 +68,7 @@ public class FellowshipState extends PersistentState {
         return found;
     }
 
-    /** An id for a new fellowship called {@code name}, retried in the vanishing case of a collision. */
+    // An unused id for a new fellowship.
     public String freshId(String name) {
         String id;
         do {
@@ -88,7 +79,7 @@ public class FellowshipState extends PersistentState {
 
     // --- mutators -------------------------------------------------------------------------------
 
-    /** Adds or replaces a fellowship, reindexing its membership. */
+    // Adds or replaces a fellowship, reindexing its membership.
     public void put(Fellowship fellowship) {
         Fellowship old = fellowships.put(fellowship.id(), fellowship);
         if (old != null) {

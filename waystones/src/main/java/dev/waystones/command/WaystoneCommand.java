@@ -21,7 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import static net.minecraft.server.command.CommandManager.argument;
 import static net.minecraft.server.command.CommandManager.literal;
 
-/** The {@code /waystone} command tree: all subcommands are permission level 4. */
+// The /waystone command tree; every subcommand is op 4.
 public final class WaystoneCommand {
 
     private WaystoneCommand() {

@@ -19,20 +19,13 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-/**
- * A one-line text entry built on the anvil's rename field — the only text input a vanilla client
- * will show on the server's say-so. Not an anvil otherwise: nothing costs or leaves anything.
- */
+// One-line text entry built on the anvil's rename field.
 public final class NamePromptScreen {
 
     private NamePromptScreen() {
     }
 
-    /**
-     * Opens the prompt. {@code validate} runs on the trimmed text when the player confirms; a
-     * non-null return is shown as a rejection reason and the prompt stays open. A null return
-     * accepts the name, runs {@code onAccept} with it, and closes the prompt.
-     */
+    // Opens the prompt. validate returns a rejection message, or null to accept.
     public static void open(ServerPlayerEntity player, Text title, String initial,
                              Function<String, Text> validate, Consumer<String> onAccept) {
         Menus.open(player, new SimpleNamedScreenHandlerFactory(

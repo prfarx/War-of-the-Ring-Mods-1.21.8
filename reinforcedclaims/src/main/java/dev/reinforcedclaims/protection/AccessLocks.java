@@ -9,13 +9,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Who currently has a reinforcement's or claim's permissions open for editing, so two players can't
- * revoke each other from stale views of the same grant list. Transient, like {@link ProtectionModes}.
- */
+// Who has a block's or claim's permissions open for editing. Not persisted.
 public final class AccessLocks {
 
-    /** Identifies one editable target. The flag separates a reinforcement from a claim at the same position. */
+    // One editable target; the flag separates a reinforcement from a claim at the same position.
     public record Key(RegistryKey<World> world, BlockPos pos, boolean reinforcement) {
         public Key {
             pos = pos.toImmutable();
@@ -27,23 +24,23 @@ public final class AccessLocks {
     private AccessLocks() {
     }
 
-    /** Takes the lock, or keeps it if {@code id} already holds it; false when somebody else does. */
+    // Takes or keeps the lock; false when somebody else holds it.
     public static boolean acquire(Key key, UUID id) {
         UUID holder = EDITING.putIfAbsent(key, id);
         return holder == null || holder.equals(id);
     }
 
-    /** Drops the lock, but only if {@code id} is the one holding it. */
+    // Drops the lock, only if this player holds it.
     public static void release(Key key, UUID id) {
         EDITING.remove(key, id);
     }
 
-    /** The player editing this target, or null when it's free. */
+    // The player editing this target, or null when free.
     public static UUID holder(Key key) {
         return EDITING.get(key);
     }
 
-    /** Drops every lock held by a player, on disconnect. */
+    // Drops every lock a player holds, on disconnect.
     public static void clear(UUID id) {
         Iterator<Map.Entry<Key, UUID>> it = EDITING.entrySet().iterator();
         while (it.hasNext()) {

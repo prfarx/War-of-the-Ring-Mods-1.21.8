@@ -10,11 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/**
- * Fires {@link FactionSync} the instant a player's Middle-earth faction is written: on the
- * join/replace path ({@link #reinforcedclaims$onFactionSet}) and the clear path
- * ({@link #reinforcedclaims$onFactionCleared}). TAIL, so the write has already happened.
- */
+// Fires FactionSync when a player's Middle-earth faction is written or cleared.
 @Mixin(PlayerDataService.class)
 public class PlayerDataServiceMixin {
 

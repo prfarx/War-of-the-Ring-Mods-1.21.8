@@ -11,11 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 
-/**
- * A waystone's block skin: a base block, a wall block, and a matching slab, all config-editable —
- * see {@link Config#skins}, which also owns the rune-band text and color this skin carries.
- * {@link #load} rebuilds the registry from config; call it once after config load.
- */
+// A waystone's config-defined blocks and rune-band appearance.
 public final class WaystoneSkin {
 
     private static final Map<String, WaystoneSkin> REGISTRY = new LinkedHashMap<>();
@@ -36,7 +32,7 @@ public final class WaystoneSkin {
         this.textColor = textColor;
     }
 
-    /** Rebuilds the skin registry from {@link Config#skins}. Call once after config load. */
+    // Rebuilds the skin registry from config. Call once after config load.
     public static void load(Config config) {
         REGISTRY.clear();
         config.skins.forEach((rawId, variant) -> {
@@ -60,7 +56,6 @@ public final class WaystoneSkin {
         }
     }
 
-    /** The config-facing id, e.g. {@code "andesite"}. */
     public String id() {
         return id;
     }
@@ -69,7 +64,7 @@ public final class WaystoneSkin {
         return id == null ? null : REGISTRY.get(id.trim().toLowerCase(Locale.ROOT));
     }
 
-    /** Every currently-configured skin, in config file order. */
+    // Every configured skin, in config file order.
     public static Collection<WaystoneSkin> all() {
         return REGISTRY.values();
     }
@@ -90,9 +85,7 @@ public final class WaystoneSkin {
         if (id == null || id.isBlank()) {
             return Items.BARRIER;
         }
-        // Parse the full id so a modded block (e.g. "create:brass_block") resolves to its own
-        // namespace; a bare id (e.g. "andesite") still defaults to the "minecraft" namespace. A
-        // syntactically invalid id, or one no loaded mod provides, falls back to BARRIER.
+        // Unresolvable ids fall back to BARRIER.
         Identifier identifier = Identifier.tryParse(id.trim());
         if (identifier == null) {
             return Items.BARRIER;

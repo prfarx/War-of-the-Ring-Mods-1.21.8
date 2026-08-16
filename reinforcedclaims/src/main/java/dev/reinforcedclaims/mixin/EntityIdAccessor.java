@@ -6,10 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-/**
- * Exposes the counter every entity draws its network id from, so the {@code /clm view} overlay can
- * mint ids for displays it never adds to the world without colliding with a real entity's.
- */
+// Exposes the entity network id counter, for the overlay's fake entities.
 @Mixin(Entity.class)
 public interface EntityIdAccessor {
 

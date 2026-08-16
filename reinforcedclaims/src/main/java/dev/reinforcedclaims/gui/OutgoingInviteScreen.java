@@ -21,15 +21,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * The chest menu {@code /fs uninvite} opens: the invites still waiting on somebody else's answer,
- * one per row — the invited player's head, the fellowship's icon, and a withdraw button. The other
- * direction from {@link InviteScreen}. An invite is listed only if the viewer may invite to that
- * fellowship, regardless of who actually sent it.
- */
+// The /fs uninvite menu: unanswered invites the viewer may withdraw, one per row.
 public final class OutgoingInviteScreen {
 
-    /** One invite per row, minus the bottom row the page arrows live on. */
+    // One invite per row, minus the page-arrow row.
     private static final int PAGE_SIZE = Menus.NAV_ROW;
 
     private static final int HEAD_COLUMN = 0;
@@ -39,17 +34,14 @@ public final class OutgoingInviteScreen {
     private OutgoingInviteScreen() {
     }
 
-    /**
-     * Opens the menu, which stands empty rather than refusing when nothing is outstanding:
-     * withdrawing the last invite leaves you looking at the empty menu, not at a closed one.
-     */
+    // Opens the menu; an empty list stands open rather than refusing.
     public static void open(ServerPlayerEntity player) {
         Menus.open(player, new SimpleNamedScreenHandlerFactory(
                 (syncId, inventory, ignored) -> new Handler(syncId, inventory, player),
                 Text.literal("Pending Invites").formatted(Formatting.DARK_GRAY)));
     }
 
-    /** The invites this player may withdraw: every unanswered one to a fellowship they can invite to. Bypass widens that to the whole server. */
+    // Unanswered invites to fellowships this player may invite to; bypass widens it server-wide.
     private static List<InviteState.Outgoing> pending(ServerPlayerEntity player) {
         MinecraftServer server = player.getServer();
         boolean bypass = ProtectionModes.isBypassing(player.getUuid());
@@ -89,7 +81,7 @@ public final class OutgoingInviteScreen {
         @Override
         protected boolean reload() {
             invites = pending(player);
-            // Never false: an empty list is a list, not a menu whose subject has gone.
+            // Never false: an empty list is still a list.
             return true;
         }
 
@@ -142,7 +134,7 @@ public final class OutgoingInviteScreen {
 
     // --- menu items ----------------------------------------------------------------------------
 
-    /** The head of whoever was invited, with who sent it — coloured and labelled by the sender's current rank — and when. */
+    // The invitee's head, with who sent it and when.
     private static ItemStack head(MinecraftServer server, InviteState.Outgoing outgoing) {
         FellowshipInvite invite = outgoing.invite();
         String name = Players.name(server, outgoing.player());

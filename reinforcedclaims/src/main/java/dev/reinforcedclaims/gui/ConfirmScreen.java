@@ -10,11 +10,7 @@ import net.minecraft.util.Formatting;
 
 import java.util.List;
 
-/**
- * Shared "are you sure?" skeleton: an icon over a red Confirm and a gray Cancel, on an otherwise
- * empty chest. {@link FellowshipDisbandConfirmScreen}, {@link FellowshipLeaveConfirmScreen} and
- * {@link FellowshipTransferConfirmScreen} each supply the subject, the confirm label and the action.
- */
+// Shared "are you sure?" screen: an icon over Confirm and Cancel.
 abstract class ConfirmScreen extends PagedMenu {
 
     private static final int ICON_SLOT = 1 * 9 + 4;
@@ -25,7 +21,7 @@ abstract class ConfirmScreen extends PagedMenu {
         super(syncId, playerInventory, player);
     }
 
-    /** A subclass's constructor, so {@link #open} can build one without knowing its concrete type. */
+    // A subclass's constructor, so open() needn't know the concrete type.
     interface Factory {
         ConfirmScreen create(int syncId, PlayerInventory playerInventory, ServerPlayerEntity player);
     }
@@ -35,16 +31,16 @@ abstract class ConfirmScreen extends PagedMenu {
                 (syncId, inventory, ignored) -> factory.create(syncId, inventory, player), title));
     }
 
-    /** The item representing what's being confirmed against. Only read once {@link #reload} has passed. */
+    // The item representing the subject.
     protected abstract ItemStack icon();
 
-    /** The confirm button's label, e.g. "Disband", "Leave", "Transfer". */
+    // The confirm button's label.
     protected abstract String confirmLabel();
 
-    /** Runs the confirmed action. Not called at all on cancel. */
+    // Runs the confirmed action.
     protected abstract void onConfirm();
 
-    /** Where to go once the prompt is answered. */
+    // Where to go once the prompt is answered.
     protected abstract void onDone(boolean confirmed);
 
     @Override

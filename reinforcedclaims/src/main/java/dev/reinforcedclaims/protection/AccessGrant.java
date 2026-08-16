@@ -14,11 +14,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/**
- * Per-grantee category access, shared by {@code Reinforcement} and {@code ClaimState.Claim}: a
- * fellowship or a player, each with the set of {@link InteractionType} categories they're allowed.
- * {@code /clm assign} adds a grantee with no categories; {@code /clm manage} turns them on.
- */
+// Per-grantee category access for reinforcements and claims, plus the grant-list mutators.
 public final class AccessGrant {
 
     private AccessGrant() {
@@ -26,7 +22,7 @@ public final class AccessGrant {
 
     private static final InteractionType[] TYPES = InteractionType.values();
 
-    /** Lenient: an unrecognised category name is dropped rather than failing the whole store's decode. */
+    // Lenient: an unknown category is dropped rather than failing the store's decode.
     private static final Codec<Set<InteractionType>> ALLOWED_CODEC = Codec.STRING.listOf().xmap(
             AccessGrant::parseCategories, AccessGrant::categoryNames);
 
@@ -52,15 +48,7 @@ public final class AccessGrant {
     }
 
 
-    /**
-     * Access for one fellowship, optionally narrowed to a rank within it.
-     *
-     * @param fellowship the fellowship's id
-     * @param minRole    the least senior rank this grant reaches; {@link Role#GUEST} (default) means
-     *                   every member. Higher ranks are included too. A fellowship can hold several
-     *                   grants at different ranks on the same target; a member matching more than one
-     *                   gets the union of them.
-     */
+    // Access for one fellowship, narrowed to minRole and above (GUEST = every member).
     public record FellowshipGrant(String fellowship, Role minRole, Set<InteractionType> allowed) {
         public static final Codec<FellowshipGrant> CODEC = RecordCodecBuilder.create(instance -> instance.group(
                 Codec.STRING.fieldOf("fellowship").forGetter(FellowshipGrant::fellowship),
@@ -72,23 +60,22 @@ public final class AccessGrant {
             return new FellowshipGrant(fellowship, minRole, allowed);
         }
 
-        /** Whether this grant names the same fellowship, scoped to the same rank. */
+        // Same fellowship at the same rank scope.
         public boolean sameScope(String fellowshipId, Role scope) {
             return fellowship.equals(fellowshipId) && minRole == scope;
         }
 
-        /** Whether a member holding {@code held} is reached by this grant. */
+        // Whether a member holding this role is reached by the grant.
         public boolean covers(Role held) {
             return held != null && held.atLeast(minRole);
         }
 
-        /** e.g. "Knights" for a whole-fellowship grant, "Knights (Guide+)" for a narrowed one. */
         public String scopeLabel(String displayName, boolean faction) {
             return AccessGrant.scopeLabel(displayName, minRole, faction);
         }
     }
 
-    /** How a rank scope reads, for a grant that exists or one only being offered. */
+    // How a rank scope reads in the menus, e.g. "Knights: Guide+".
     public static String scopeLabel(String displayName, Role minRole, boolean faction) {
         return displayName + ": " + minRole.label(faction) + "+";
     }
@@ -113,7 +100,7 @@ public final class AccessGrant {
         if (copy.remove(type)) {
             return copy;
         }
-        // A grantee who can edit the list can tick on any other category anyway, so grant them all.
+        // MODIFY_PERMISSIONS implies the rest, so granting it turns them all on.
         if (type == InteractionType.MODIFY_PERMISSIONS) {
             return EnumSet.allOf(InteractionType.class);
         }
@@ -123,11 +110,7 @@ public final class AccessGrant {
 
     // --- fellowship grant list mutators ----------------------------------------------------------
 
-    /**
-     * Adds a fellowship grantee reaching down to {@code minRole}, with no categories enabled. A
-     * no-op if that exact scope is already listed; the same fellowship at a different rank is a
-     * separate grantee.
-     */
+    // Adds a fellowship grantee at this rank scope with no categories; no-op if already listed.
     public static List<FellowshipGrant> addFellowship(List<FellowshipGrant> grants, String fellowship,
                                                       Role minRole) {
         for (FellowshipGrant g : grants) {
@@ -140,7 +123,7 @@ public final class AccessGrant {
         return copy;
     }
 
-    /** Removes one scope, or — when {@code minRole} is null — every grant naming this fellowship. */
+    // Removes one scope, or every grant naming the fellowship when minRole is null.
     public static List<FellowshipGrant> removeFellowship(List<FellowshipGrant> grants, String fellowship,
                                                          Role minRole) {
         List<FellowshipGrant> copy = new ArrayList<>(grants);
@@ -150,7 +133,7 @@ public final class AccessGrant {
         return copy;
     }
 
-    /** Moves a fellowship grant to a different rank scope, keeping its categories. No-op if the destination scope already exists. */
+    // Moves a grant to another rank scope, keeping its categories.
     public static List<FellowshipGrant> rescopeFellowship(List<FellowshipGrant> grants, String fellowship,
                                                           Role from, Role to) {
         for (FellowshipGrant g : grants) {
@@ -178,7 +161,7 @@ public final class AccessGrant {
 
     // --- player grant list mutators ---------------------------------------------------------------
 
-    /** Adds a player grantee with no categories enabled; a no-op if already present. */
+    // Adds a player grantee with no categories; no-op if already present.
     public static List<PlayerGrant> addPlayer(List<PlayerGrant> grants, UUID id) {
         for (PlayerGrant g : grants) {
             if (g.player().equals(id)) {
@@ -190,7 +173,7 @@ public final class AccessGrant {
         return copy;
     }
 
-    /** Adds a player grantee with every category enabled, replacing any entry they already had. */
+    // Adds a player grantee with every category, replacing any existing entry.
     public static List<PlayerGrant> addPlayerWithFullAccess(List<PlayerGrant> grants, UUID id) {
         List<PlayerGrant> copy = new ArrayList<>(grants.size() + 1);
         for (PlayerGrant g : grants) {

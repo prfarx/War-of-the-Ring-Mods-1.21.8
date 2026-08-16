@@ -17,21 +17,13 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
-/**
- * Server-wide store of every waystone, kept in the overworld's {@code PersistentStateManager} (a
- * waystone's name must be unique across the whole server, and the config connection graph spans
- * dimensions freely, so there's no reason to split this per-dimension). Keyed by lowercased name.
- * Mutate only through {@link #put} and {@link #remove} so the position index stays correct.
- */
+// Server-wide store of every waystone, keyed by lowercased name.
+// Mutate only through put/remove so the position index stays correct.
 public class WaystoneState extends PersistentState {
 
     private final Map<String, Waystone> byName = new LinkedHashMap<>();
 
-    /**
-     * (dimension, pos) -> lowercased name, for every position a waystone's structure occupies rather
-     * than just its base, so a click on any of its three stacked barriers resolves in one lookup.
-     * Not serialized, rebuilt on load.
-     */
+    // (dimension, pos) -> name, for every position a structure occupies. Not serialized.
     private final Map<PosKey, String> byPos = new HashMap<>();
 
     public WaystoneState() {
@@ -40,7 +32,7 @@ public class WaystoneState extends PersistentState {
     private record PosKey(Identifier dimension, BlockPos pos) {
     }
 
-    /** The three stacked barrier positions a waystone based at {@code pos} occupies. */
+    // Every barrier position the waystone occupies.
     private static void forEachOccupied(Waystone waystone, Consumer<PosKey> action) {
         BlockPos base = waystone.pos();
         for (int y = 0; y < WaystoneStructure.HEIGHT; y++) {
@@ -48,7 +40,7 @@ public class WaystoneState extends PersistentState {
         }
     }
 
-    /** The single, server-wide waystone store, kept in the overworld save. */
+    // The store, pinned to the overworld save.
     public static WaystoneState get(MinecraftServer server) {
         return server.getWorld(World.OVERWORLD).getPersistentStateManager().getOrCreate(TYPE);
     }
@@ -67,24 +59,23 @@ public class WaystoneState extends PersistentState {
         return byName.isEmpty();
     }
 
-    /** The waystone whose structure occupies this position — any of its blocks, not just its base. */
+    // The waystone occupying this position, base block or not.
     public Waystone at(Identifier dimension, BlockPos pos) {
         if (byPos.isEmpty()) {
-            // Every right-click on every block reaches here; skip building a key for nothing.
             return null;
         }
         String name = byPos.get(new PosKey(dimension, pos.toImmutable()));
         return name == null ? null : byName.get(name);
     }
 
-    /** Read-only view; mutate with {@link #put} / {@link #remove} so the position index stays in step. */
+    // Read-only view.
     public Collection<Waystone> all() {
         return Collections.unmodifiableCollection(byName.values());
     }
 
     // --- mutators -------------------------------------------------------------------------------
 
-    /** Adds or replaces a waystone by name, reindexing its position. Call after any state change (rename, ...). */
+    // Adds or replaces a waystone by name, reindexing its positions.
     public void put(Waystone waystone) {
         String key = waystone.name().toLowerCase(Locale.ROOT);
         Waystone old = byName.put(key, waystone);

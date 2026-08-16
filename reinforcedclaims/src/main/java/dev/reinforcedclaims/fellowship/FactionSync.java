@@ -12,21 +12,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Keeps gated factions in step with the Middle-earth faction they're gated on:
- * {@link #onFactionChanged} when a <em>player</em>'s faction changes, {@link #evictMismatched} when
- * a <em>faction</em> is repointed by {@code /fs faction}. Only fellowships with a required faction
- * are touched, and the {@link Role#ADMINISTRATOR} is exempt from both, that rank being untransferable.
- */
+// Evicts members and invites a Middle-earth faction change has disqualified.
+// The Administrator is always exempt.
 public final class FactionSync {
 
     private FactionSync() {
     }
 
-    /**
-     * A player's Middle-earth faction has just changed. Drops them from every gated faction they no
-     * longer qualify for and withdraws any pending invite that has gone the same way.
-     */
+    // A player's faction changed: drop them from gated factions and withdraw dead invites.
     public static void onFactionChanged(PlayerEntity player) {
         if (!(player instanceof ServerPlayerEntity serverPlayer)) {
             return;
@@ -57,7 +50,7 @@ public final class FactionSync {
         revokeInvites(server, serverPlayer, fellowships);
     }
 
-    /** Withdraws this player's pending invites to factions their new faction shuts them out of. */
+    // Withdraws invites their new faction shuts them out of.
     private static void revokeInvites(MinecraftServer server, ServerPlayerEntity player, FellowshipState fellowships) {
         InviteState invites = ProtectionManager.invites(server);
         UUID id = player.getUuid();
@@ -71,12 +64,7 @@ public final class FactionSync {
         }
     }
 
-    /**
-     * Drops every member {@code fellowship}'s current required faction disqualifies, and reports the
-     * count to {@code actor}. Run after {@code /fs faction} repoints a faction.
-     *
-     * @return the fellowship as it now stands, unchanged when nobody was removed
-     */
+    // Drops every member the required faction disqualifies, after /fs faction repoints one.
     public static Fellowship evictMismatched(ServerPlayerEntity actor, Fellowship fellowship) {
         MinecraftServer server = actor.getServer();
         if (server == null || fellowship.requiredFaction().isBlank() || !PlayerFactionData.isAvailable()) {
@@ -113,7 +101,7 @@ public final class FactionSync {
         return updated;
     }
 
-    /** Send to chat. */
+    // Send to chat.
     private static void tell(ServerPlayerEntity player, String message) {
         player.sendMessage(Text.literal(message).formatted(Formatting.RED), false);
     }

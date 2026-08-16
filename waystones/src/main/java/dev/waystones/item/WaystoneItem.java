@@ -11,12 +11,7 @@ import net.minecraft.util.Formatting;
 
 import java.util.List;
 
-/**
- * A waystone-placer is a normal vanilla block item (the skin's own base block, e.g.
- * {@code minecraft:andesite}) tagged with custom data — never a registered mod item, so a vanilla
- * client's inventory never has to know about an id it doesn't recognise. {@code WaystoneEvents}
- * intercepts placement of a tagged stack before vanilla ever places the real block.
- */
+// The waystone-placer item: a vanilla block item tagged with a skin id.
 public final class WaystoneItem {
 
     private static final String SKIN_KEY = "WaystonesSkin";
@@ -24,7 +19,7 @@ public final class WaystoneItem {
     private WaystoneItem() {
     }
 
-    /** A single waystone-placer for {@code skin}, ready to give to an operator. */
+    // One waystone-placer for this skin.
     public static ItemStack create(WaystoneSkin skin) {
         ItemStack stack = new ItemStack(skin.baseItem());
         stack.set(DataComponentTypes.CUSTOM_NAME, Text.literal("Waystone (" + displayName(skin) + ")")
@@ -37,7 +32,7 @@ public final class WaystoneItem {
         return stack;
     }
 
-    /** The skin {@code stack} places, or null if it isn't a waystone-placer. */
+    // The skin this stack places, or null if it isn't a placer.
     public static WaystoneSkin skinOf(ItemStack stack) {
         NbtComponent data = stack.getOrDefault(DataComponentTypes.CUSTOM_DATA, NbtComponent.DEFAULT);
         if (data.isEmpty() || !data.contains(SKIN_KEY)) {

@@ -12,11 +12,8 @@ import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.MathHelper;
 
-/**
- * Shared skeleton of the mod's chest menus: a double chest whose bottom row holds page arrows, with
- * every click intercepted so nothing in it is a real item. Subclasses supply the data and layout,
- * and must call {@link #refresh()} at the end of their own constructor.
- */
+// Shared paging skeleton for the chest menus; every click is intercepted.
+// Subclasses must call refresh() at the end of their own constructor.
 abstract class PagedMenu extends GenericContainerScreenHandler {
 
     protected final ServerPlayerEntity player;
@@ -34,23 +31,23 @@ abstract class PagedMenu extends GenericContainerScreenHandler {
         this.inventory = inventory;
     }
 
-    /** How many entries one page holds. */
+    // How many entries one page holds.
     protected abstract int pageSize();
 
-    /** Re-reads the live data behind the menu; false when its subject is gone and it should close. */
+    // Re-reads the live data; false when the menu's subject is gone and it should close.
     protected abstract boolean reload();
 
-    /** Total entries across every page, as of the last {@link #reload()}. */
+    // Total entries across every page.
     protected abstract int itemCount();
 
-    /** Draws this page's stacks into {@link #inventory}, with {@link #page} already clamped. */
+    // Draws this page's stacks; page is already clamped.
     protected abstract void renderPage();
 
-    /** A click anywhere but the nav row. Read-only menus leave this alone. */
+    // A click anywhere but the nav row.
     protected void onContentClick(int row, int column) {
     }
 
-    /** Rebuilds the whole menu from live data; false when there is nothing left to show. */
+    // Rebuilds the menu from live data; false when there is nothing left to show.
     protected final boolean refresh() {
         if (!reload()) {
             return false;
@@ -107,7 +104,7 @@ abstract class PagedMenu extends GenericContainerScreenHandler {
         return ItemStack.EMPTY;
     }
 
-    /** Vanilla closes the menu as soon as this goes false. A menu bound to a block overrides this to close when out of reach. */
+    // Vanilla closes the menu once this goes false; block-bound menus override it.
     @Override
     public boolean canUse(PlayerEntity clicker) {
         return true;

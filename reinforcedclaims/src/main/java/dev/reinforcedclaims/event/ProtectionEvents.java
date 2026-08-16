@@ -23,10 +23,7 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.ChunkPos;
 
-/**
- * Registers the protection event hooks: block break/use permission checks, reinforcement
- * regeneration on chunk unload, per-player state cleanup on disconnect, and the overlay tick.
- */
+// Break/use permission checks, chunk-unload regeneration, disconnect cleanup, overlay tick.
 public final class ProtectionEvents {
 
     private ProtectionEvents() {
@@ -50,7 +47,7 @@ public final class ProtectionEvents {
             }
             ServerWorld serverWorld = (ServerWorld) world;
             BlockPos pos = hitResult.getBlockPos();
-            // Reinforcing is a main-hand gesture; the permission check below still runs for both hands.
+            // Reinforcing is main-hand only; the permission check below runs for both hands.
             if (hand == Hand.MAIN_HAND && player instanceof ServerPlayerEntity serverPlayer
                     && ProtectionModes.isReinforcing(serverPlayer.getUuid())) {
                 ActionResult reinforced = ClaimManager.tryReinforceExisting(serverWorld, pos, serverPlayer);
@@ -91,7 +88,7 @@ public final class ProtectionEvents {
                 return;
             }
             boolean dirty = false;
-            // Snapshot: the loop mutates the store, and this index set is live.
+            // Snapshot: the loop mutates the store and the index set is live.
             for (long pos : positions.toLongArray()) {
                 Reinforcement r = store.get(pos);
                 if (r == null) {

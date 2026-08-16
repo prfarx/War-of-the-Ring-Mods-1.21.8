@@ -20,40 +20,19 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Resolves the positions one multi-block object occupies — a door's two halves, a statue, a
- * Middle-earth gate — so that reinforcing any part reinforces all of it and breaking any part
- * clears all of it.
- *
- * <p>Three sources, tried in order:
- * <ol>
- *   <li>the vanilla state properties two-part objects share ({@code half}, {@code part}), which
- *       covers doors, tall plants, beds, and every modded block that reuses them — including
- *       Middle-earth's statues, spikes, icicles and tall flowers;</li>
- *   <li>{@link MiddleEarthMultiBlocks}, for that mod's large doors, artisan tables and forges,
- *       which use their own properties;</li>
- *   <li>the block-id groups {@code multiBlocks} declares in the config, for anything else.</li>
- * </ol>
- */
+// The positions one multi-block object occupies, from vanilla half/part states,
+// Middle-earth's own layouts, or the config's multiBlocks groups.
 public final class MultiBlock {
 
     private static final String MIDDLE_EARTH_ID = "middle-earth";
 
-    /**
-     * Checked before touching {@link MiddleEarthMultiBlocks}, whose types don't exist at runtime
-     * without it. Read here rather than from {@code PlayerFactionData}, which only knows once the
-     * server has started, while block lookups can happen earlier.
-     */
+    // Checked before touching MiddleEarthMultiBlocks, whose types are absent at runtime without it.
     private static final boolean MIDDLE_EARTH = FabricLoader.getInstance().isModLoaded(MIDDLE_EARTH_ID);
 
     private MultiBlock() {
     }
 
-    /**
-     * Every position belonging to the same object as {@code pos}, always including {@code pos}
-     * itself and in no particular order. An ordinary block is a group of one, so callers can
-     * always just iterate the result.
-     */
+    // Every position in the same object as pos, pos included. An ordinary block is a group of one.
     public static List<BlockPos> parts(World world, BlockPos pos) {
         BlockPos origin = pos.toImmutable();
         BlockState state = world.getBlockState(origin);
@@ -74,11 +53,7 @@ public final class MultiBlock {
         return group == null ? List.of(origin) : flood(world, origin, group);
     }
 
-    /**
-     * The other half of a two-part vanilla object, or null. The direction comes from the part's own
-     * value, so only the neighbour the object extends into counts and a stack of doors or a row of
-     * beds never merges.
-     */
+    // The other half of a two-part vanilla object, or null. Only the neighbour it extends into counts.
     private static BlockPos vanillaPartner(World world, BlockPos pos, BlockState state) {
         if (state.contains(Properties.DOUBLE_BLOCK_HALF)) {
             boolean upper = state.get(Properties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.UPPER;
@@ -92,7 +67,7 @@ public final class MultiBlock {
         return null;
     }
 
-    /** {@code other}, if it holds the same block carrying the other value of {@code property}. */
+    // other, if it holds the same block carrying the opposite value of property.
     private static <T extends Comparable<T>> BlockPos opposite(World world, BlockState state, BlockPos other,
                                                                Property<T> property) {
         BlockState found = world.getBlockState(other);
@@ -100,11 +75,7 @@ public final class MultiBlock {
                 && !found.get(property).equals(state.get(property)) ? other : null;
     }
 
-    /**
-     * Face-connected blocks whose ids are all in one configured group, capped so a group naming a
-     * common block can't walk the whole map. Two of the same structure built flush against each
-     * other read as one object, the price of not knowing the mod's own geometry.
-     */
+    // Face-connected blocks from one configured group, capped so a common block can't walk the map.
     private static List<BlockPos> flood(World world, BlockPos origin, Set<Block> group) {
         int cap = Config.get().multiBlockCap();
         List<BlockPos> found = new ArrayList<>();

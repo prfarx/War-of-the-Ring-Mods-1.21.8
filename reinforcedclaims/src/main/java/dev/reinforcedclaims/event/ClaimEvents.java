@@ -7,10 +7,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.minecraft.server.world.ServerWorld;
 
-/**
- * Registers the claim event hooks: the periodic snitch scan, claim/snitch teardown on block
- * break, and orphan validation on chunk load/unload. Block placement is handled in the mixins.
- */
+// Snitch scan tick, claim teardown on break, orphan validation on chunk load/unload.
 public final class ClaimEvents {
 
     private ClaimEvents() {

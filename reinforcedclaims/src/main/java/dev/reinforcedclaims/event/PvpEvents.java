@@ -7,7 +7,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 
-/** Blocks combat damage between members of a fellowship that has turned PvP off. */
+// Cancels combat damage between members of a fellowship with PvP off.
 public final class PvpEvents {
 
     private PvpEvents() {

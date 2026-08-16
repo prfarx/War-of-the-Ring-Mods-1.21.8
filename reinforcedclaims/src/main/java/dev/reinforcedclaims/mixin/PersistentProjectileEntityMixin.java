@@ -13,18 +13,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Lets a player's arrow siege a protected block: a hit on a claim or a reinforced block chips its
- * HP (breaking it once depleted), then the arrow is removed instead of sticking. Fabric has no
- * projectile/block hook, so this rides {@code onBlockHit}.
- */
+// Lets a player's arrow chip a protected block's HP, then removes the arrow.
 @Mixin(PersistentProjectileEntity.class)
 public abstract class PersistentProjectileEntityMixin {
 
     @Inject(method = "onBlockHit", at = @At("HEAD"), cancellable = true)
     private void reinforcedclaims$damageProtected(BlockHitResult blockHitResult, CallbackInfo ci) {
         PersistentProjectileEntity self = (PersistentProjectileEntity) (Object) this;
-        // Arrows only — not tridents or other projectiles that share this base class.
+        // Arrows only, not other projectiles sharing this base class.
         if (!(self instanceof ArrowEntity) && !(self instanceof SpectralArrowEntity)) {
             return;
         }

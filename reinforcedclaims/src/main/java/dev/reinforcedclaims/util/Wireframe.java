@@ -8,13 +8,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Reduces a set of blocks to the shortest list of straight segments outlining them. A face is
- * exposed when the neighbour across it neither is solid nor belongs to the outline itself, and an
- * edge survives when an adjacent face is exposed; a face backed by another block in the same set is
- * an internal seam, so a flat run merges into one outline. Edges are packed into {@code long}s in
- * {@link EdgeSet} to keep allocation down.
- */
+// Reduces a set of blocks to the shortest set of outline segments: exposed faces
+// only, seams between blocks in the set dropped, collinear runs merged.
 public class Wireframe {
 
     public enum Axis {X, Y, Z}
@@ -24,20 +19,16 @@ public class Wireframe {
 
     // --- edge packing ---------------------------------------------------------------------------
 
-    /** Biases mapping world coordinates onto unsigned fields: 26 bits for X/Z, 12 bits for Y. No room left for the axis. */
+    // Biases mapping world coordinates onto unsigned fields: 26 bits X/Z, 12 bits Y.
     private static final int XZ_BIAS = 1 << 25;
     private static final int Y_BIAS = 1 << 11;
     private static final long M26 = (1L << 26) - 1;
     private static final long M12 = (1L << 12) - 1;
 
-    /** Masks off the free coordinate, leaving the two that pin the edge's line. Indexed by {@link Axis#ordinal()}. */
+    // Masks off the free coordinate, leaving the two that pin the edge's line.
     private static final long[] LINE_MASK = {~M26, ~M12, ~M26};
 
-    /**
-     * Packs an edge's axis-relative lattice corner. The free coordinate goes in the low bits so
-     * sorting the packed values groups collinear edges together, in order, letting {@link #merge}
-     * fold runs in one linear pass.
-     */
+    // Packs an edge's corner, free coordinate in the low bits so sorting groups collinear runs.
     protected static long pack(Axis axis, int x, int y, int z) {
         long xb = (x + XZ_BIAS) & M26;
         long yb = (y + Y_BIAS) & M12;
@@ -75,7 +66,7 @@ public class Wireframe {
         };
     }
 
-    /** The coordinate an edge on this axis runs along, recovered from its packed key. */
+    // The coordinate an edge runs along, from its packed key.
     private static int freeCoord(Axis axis, long key) {
         return switch (axis) {
             case X -> edgeX(axis, key);
@@ -84,7 +75,7 @@ public class Wireframe {
         };
     }
 
-    /** A set of packed edges, split by axis because a packed corner already fills all 64 bits. */
+    // Packed edges, split by axis: a packed corner already fills all 64 bits.
     protected static final class EdgeSet {
         private final LongOpenHashSet[] byAxis = {
                 new LongOpenHashSet(), new LongOpenHashSet(), new LongOpenHashSet()
@@ -108,7 +99,7 @@ public class Wireframe {
             }
         }
 
-        /** Drops every edge {@code other} already holds. */
+        // Drops every edge the other set already holds.
         protected void subtract(EdgeSet other) {
             for (Axis axis : AXES) {
                 byAxis[axis.ordinal()].removeAll(other.byAxis[axis.ordinal()]);
@@ -125,40 +116,34 @@ public class Wireframe {
         }
     }
 
-    /** Whether a position holds a full solid cube. Coordinate-based so an implementation can answer without allocating. */
+    // Whether a position holds a full solid cube.
     public interface Occupancy {
         boolean at(int x, int y, int z);
 
-        /** Like {@link #at}, for callers that visit each position once and don't need the memoisation. */
+        // As at(), for callers visiting each position once.
         default boolean probe(int x, int y, int z) {
             return at(x, y, z);
         }
 
-        /** Whether this column has real world data behind it; false where nothing is loaded. */
+        // Whether this column is loaded.
         default boolean loaded(int x, int z) {
             return true;
         }
     }
 
-    /** {@code length} unit edges along {@code axis}, starting from lattice corner {@code (x, y, z)}. */
+    // A run of unit edges along one axis from a lattice corner.
     public record Segment(Axis axis, int x, int y, int z, int length) {
     }
 
     protected Wireframe() {
     }
 
-    /** Whether both these columns hold real world data, so a comparison across them means something. */
+    // Whether both columns are loaded, so comparing them means something.
     protected static boolean comparable(Occupancy occupied, int x1, int z1, int x2, int z2) {
         return occupied.loaded(x1, z1) && occupied.loaded(x2, z2);
     }
 
-    /**
-     * Every edge of every exposed face of these blocks that is a genuine boundary rather than a
-     * seam against another block in {@code blocks}.
-     *
-     * @param blocks   the blocks to outline; also the only pool a seam can merge within
-     * @param occupied whether a position holds a block, for deciding face exposure
-     */
+    // Every boundary edge of these blocks, seams between them excluded.
     protected static EdgeSet candidates(Set<BlockPos> blocks, Occupancy occupied) {
         EdgeSet keep = new EdgeSet();
         BlockPos.Mutable probe = new BlockPos.Mutable();
@@ -181,7 +166,7 @@ public class Wireframe {
         return keep;
     }
 
-    /** The four edges of one exposed face, each checked against the matching face of its neighbour. */
+    // The four edges of one exposed face.
     private static void addFace(EdgeSet keep, int x, int y, int z, Axis normal, int sign,
                                 Set<BlockPos> blocks, Occupancy occupied, BlockPos.Mutable probe) {
         switch (normal) {
@@ -209,7 +194,7 @@ public class Wireframe {
         }
     }
 
-    /** Keeps this edge unless the tangential neighbour is part of the same outline with its matching face exposed too. */
+    // Keeps the edge unless the neighbour is in the same outline with its matching face exposed.
     private static void addEdge(EdgeSet keep, Axis edgeAxis, int ex, int ey, int ez,
                                 int nx, int ny, int nz, Axis normal, int sign,
                                 Set<BlockPos> blocks, Occupancy occupied, BlockPos.Mutable probe) {
@@ -225,20 +210,15 @@ public class Wireframe {
         keep.add(edgeAxis, ex, ey, ez);
     }
 
-    /**
-     * Whether this position hides the face pointing at it. Membership of {@code blocks} counts on its
-     * own: the outline traces the cells it was given, not their geometry, so the seam between two of
-     * them is internal whether or not either is a solid cube. Without that a door, bed, statue or
-     * Middle-earth gate — none of which are full cubes — would draw a box per part rather than one
-     * outline around the object.
-     */
+    // Whether this position hides the face pointing at it. Membership counts on its own,
+    // so a multi-block object draws one outline rather than a box per part.
     private static boolean covered(Set<BlockPos> blocks, Occupancy occupied, int x, int y, int z,
                                    BlockPos.Mutable probe) {
         probe.set(x, y, z);
         return blocks.contains(probe) || occupied.at(x, y, z);
     }
 
-    /** Folds one axis' edges into runs, via a single linear pass over the sorted packed keys. */
+    // Folds one axis' edges into runs, in one pass over the sorted keys.
     protected static List<Segment> merge(Axis axis, LongOpenHashSet edges) {
         if (edges.isEmpty()) {
             return List.of();
@@ -266,7 +246,7 @@ public class Wireframe {
         return segments;
     }
 
-    /** Every axis of an edge set, merged. */
+    // Every axis of an edge set, merged.
     protected static List<Segment> merge(EdgeSet edges) {
         List<Segment> segments = new ArrayList<>();
         for (Axis axis : AXES) {
@@ -275,7 +255,7 @@ public class Wireframe {
         return segments;
     }
 
-    /** The inverse of {@link #merge}: a run taken back down to the unit edges it covers. */
+    // The inverse of merge: a run back down to its unit edges.
     protected static void explode(Segment segment, EdgeSet into) {
         Axis axis = segment.axis();
         for (int i = 0; i < segment.length(); i++) {
@@ -286,7 +266,7 @@ public class Wireframe {
         }
     }
 
-    /** Rebuilds a run's origin from the packed key of any edge on it plus the run's own start. */
+    // Rebuilds a run's origin from any edge's packed key plus the run's start.
     private static Segment segment(Axis axis, long key, int start, int length) {
         return switch (axis) {
             case X -> new Segment(Axis.X, start, edgeY(axis, key), edgeZ(axis, key), length);

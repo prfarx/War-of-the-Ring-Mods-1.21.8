@@ -9,12 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Feeds block changes to the {@code /clm view} overlay, which redraws on demand rather than on a
- * timer and so has to hear when the world a viewer is looking at moves. Fabric has no block-change
- * event; {@code updateListeners} is the point vanilla itself decides a change is worth telling
- * clients about, which is exactly the set the overlay cares about.
- */
+// Feeds block changes to the /clm view overlay so it can redraw.
 @Mixin(ServerWorld.class)
 public abstract class ServerWorldMixin {
 

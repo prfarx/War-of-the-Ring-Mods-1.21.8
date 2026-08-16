@@ -19,10 +19,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** The decorative item stacks the mod's chest menus are built from, and how they're opened. */
+// The stacks the chest menus are built from, and how they open.
 final class Menus {
 
-    /** Both menus are double chests, and both keep their bottom row for page arrows. */
+    // Double chest; the bottom row is reserved for page arrows.
     static final int ROWS = 6;
     static final int SIZE = ROWS * 9;
     static final int NAV_ROW = ROWS - 1;
@@ -30,29 +30,26 @@ final class Menus {
     private Menus() {
     }
 
-    /** Opens one of the mod's menus in place of whatever is already open. */
+    // Opens a menu in place of whatever is already open.
     static void open(ServerPlayerEntity player, NamedScreenHandlerFactory factory) {
         dropOpenScreen(player);
         player.openHandledScreen(factory);
     }
 
-    /**
-     * Drops the open handler server-side only. Skipping the close packet keeps the client from
-     * re-centring the cursor on every hop between menus.
-     */
+    // Drops the open handler server-side only; no close packet, so the cursor doesn't re-centre.
     static void dropOpenScreen(ServerPlayerEntity player) {
         if (player.currentScreenHandler != player.playerScreenHandler) {
             player.onHandledScreenClosed();
         }
     }
 
-    /** A player's head, named after them; a null name shows an unknown player with a default skin. */
+    // A player's head; a null name shows an unknown player.
     static ItemStack head(UUID id, String name, Formatting colour, List<Text> lore) {
         return head(id, name, label(name != null ? name : "Unknown player",
                 name != null ? colour : Formatting.GRAY), lore);
     }
 
-    /** A player's head, named after them; a null name shows an unknown player with a default skin. */
+    // A player's head; a null name shows an unknown player.
     static ItemStack head(UUID id, String name, TextColor colour, List<Text> lore) {
         return head(id, name, label(name != null ? name : "Unknown player",
                 name != null ? colour : TextColor.fromFormatting(Formatting.GRAY)), lore);
@@ -67,7 +64,7 @@ final class Menus {
         return stack;
     }
 
-    /** A page arrow. {@code target} is the 1-based page it leads to. */
+    // A page arrow; target is the 1-based page it leads to.
     static ItemStack arrow(String name, int target, int pages) {
         return stack(Items.ARROW, label(name, Formatting.WHITE),
                 List.of(label("Page " + target + " of " + pages, Formatting.DARK_GRAY)));
@@ -80,26 +77,22 @@ final class Menus {
         return stack;
     }
 
-    /** A non-italic label. */
+    // A non-italic label.
     static Text label(String text, Formatting colour) {
         return Text.literal(text).formatted(colour).styled(style -> style.withItalic(false));
     }
 
-    /** A non-italic label in a custom colour. */
+    // A non-italic label in a custom colour.
     static Text label(String text, TextColor colour) {
         return Text.literal(text).styled(style -> style.withColor(colour).withItalic(false));
     }
 
-    /**
-     * What kind of group a fellowship is, as the first lore line every menu that lists one shows.
-     * A faction is a fellowship an op created with {@code /fs faction}; nothing else distinguishes
-     * the two at a glance, so every list says which it is.
-     */
+    // "Faction" or "Fellowship", the first lore line of every row that lists one.
     static Text kindLabel(Fellowship fellowship) {
         return label(fellowship.faction() ? "Faction" : "Fellowship", Formatting.DARK_GRAY);
     }
 
-    /** The colour a rank's name shows in across the mod's menus, a dark-grey-to-gold privilege ramp. */
+    // The colour a rank shows in: a dark-grey-to-gold privilege ramp.
     static TextColor roleColour(Role role) {
         return switch (role) {
             case ADMINISTRATOR -> TextColor.fromRgb(0xFFD966);

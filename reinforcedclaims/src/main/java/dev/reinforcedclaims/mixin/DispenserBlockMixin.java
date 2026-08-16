@@ -11,11 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Cancels a dispenser's action when it fires into a claim that doesn't also cover the dispenser.
- * The check is for crossing a boundary, not being near one, so a dispenser inside a claim keeps
- * working within it.
- */
+// Cancels a dispenser firing across a claim boundary.
 @Mixin(DispenserBlock.class)
 public abstract class DispenserBlockMixin {
 

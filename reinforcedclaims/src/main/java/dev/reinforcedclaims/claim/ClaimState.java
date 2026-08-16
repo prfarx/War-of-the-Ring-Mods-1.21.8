@@ -28,24 +28,11 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.LongConsumer;
 
-/**
- * Per-dimension store of claims and their snitch logs, keyed by the claim block's
- * {@link BlockPos#asLong() packed position}. Mutate only through {@link #put} and {@link #remove} so
- * the two indices stay correct, and reach the logs through {@link #appendLog} / {@link #logsAt} /
- * {@link #clearLogs} so their keys stay an implementation detail.
- *
- * <p>Three views, none of them serialized:
- * <ul>
- *   <li>{@link #candidatesAt} — chunk → the claims whose square reaches it, so an access check costs
- *       what is nearby rather than what the dimension holds;</li>
- *   <li>{@link #grantingTo} — fellowship id → the claims granting to it, so repairing grants after a
- *       kick or disband costs what that fellowship touched rather than a full scan;</li>
- *   <li>the snitch logs, keyed the same way as the claims themselves.</li>
- * </ul>
- */
+// Per-dimension store of claims and their snitch logs, keyed by the claim block's packed position.
+// Mutate only through put/remove so the indices stay correct.
 public class ClaimState extends PersistentState {
 
-    /** Snitch log entries one claim keeps, and how long one lives, whichever runs out first. */
+    // Log entries one claim keeps, and how long one lives, whichever runs out first.
     private static final int LOG_CAP = 200;
     private static final long LOG_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000;
 
@@ -76,7 +63,7 @@ public class ClaimState extends PersistentState {
             return new Claim(tier, fellowshipGrants, playerGrants, snitch, owner, newName);
         }
 
-        /** Quoted name if named, else a generic fallback, for territory/snitch messages. */
+        // The claim's name, or a generic fallback, for snitch messages.
         public String territoryPhrase() {
             return name.isBlank() ? "your claim" : name;
         }
@@ -84,17 +71,13 @@ public class ClaimState extends PersistentState {
 
     private final Long2ObjectOpenHashMap<Claim> claims = new Long2ObjectOpenHashMap<>();
 
-    /** Chunk key → packed positions of every claim whose square overlaps that chunk. */
+    // Chunk key -> the claims whose square overlaps that chunk. Not serialized.
     private final Long2ObjectOpenHashMap<LongOpenHashSet> byChunk = new Long2ObjectOpenHashMap<>();
 
-    /** Fellowship id → packed positions of every claim granting to it, at any rank scope. */
+    // Fellowship id -> the claims granting to it. Not serialized.
     private final Map<String, LongOpenHashSet> byFellowship = new HashMap<>();
 
-    /**
-     * Claim block position → its snitch log, newest first. A deque rather than a list: every append
-     * lands at the head and every expiry at the tail, which on a list would be an array copy per
-     * snitch event.
-     */
+    // Claim position -> its snitch log, newest first. A deque: appends head, expiries tail.
     private final Long2ObjectOpenHashMap<Deque<LogEntry>> logs = new Long2ObjectOpenHashMap<>();
 
     public ClaimState() {
@@ -106,7 +89,6 @@ public class ClaimState extends PersistentState {
         return claims.get(pos.asLong());
     }
 
-    /** As {@link #get(BlockPos)}, for a caller that already holds the packed position. */
     public Claim get(long pos) {
         return claims.get(pos);
     }
@@ -115,24 +97,18 @@ public class ClaimState extends PersistentState {
         return claims.isEmpty();
     }
 
-    /**
-     * Every claim, for a scan with no better index to go through. The iterator reuses one entry
-     * object, so don't retain it; snapshot the keys before mutating the store while iterating.
-     */
+    // Every claim. The entry object is reused: never retain it, and snapshot keys before mutating.
     public ObjectIterator<Long2ObjectMap.Entry<Claim>> fastIterator() {
         return claims.long2ObjectEntrySet().fastIterator();
     }
 
-    /** Claims whose square might cover {@code (x, z)}; callers must still check the exact square. */
+    // Claims that might cover (x, z); callers still check the exact square.
     public LongSet candidatesAt(int x, int z) {
         LongOpenHashSet found = byChunk.get(ChunkPos.toLong(x >> 4, z >> 4));
         return found == null ? LongSets.EMPTY_SET : found;
     }
 
-    /**
-     * Claims carrying a grant to this fellowship, at any rank scope. Backed by the live index —
-     * snapshot before writing back through {@link #put}, which reindexes.
-     */
+    // Claims granting to this fellowship. Backed by the live index.
     public LongSet grantingTo(String fellowshipId) {
         LongOpenHashSet found = byFellowship.get(fellowshipId);
         return found == null ? LongSets.EMPTY_SET : found;
@@ -166,13 +142,13 @@ public class ClaimState extends PersistentState {
 
     // --- snitch logs ----------------------------------------------------------------------------
 
-    /** This claim's entry/exit log, newest first; empty when it has never recorded one. */
+    // This claim's entry/exit log, newest first.
     public List<LogEntry> logsAt(BlockPos claimPos) {
         Deque<LogEntry> found = logs.get(claimPos.asLong());
         return found == null ? List.of() : List.copyOf(found);
     }
 
-    /** Records an entry at the head, then drops whatever has aged or overflowed off the tail. */
+    // Records an entry, dropping whatever has aged or overflowed.
     public void appendLog(BlockPos claimPos, LogEntry entry) {
         long key = claimPos.asLong();
         Deque<LogEntry> log = logs.get(key);
@@ -209,15 +185,14 @@ public class ClaimState extends PersistentState {
         });
         for (FellowshipGrant g : claim.fellowshipGrants()) {
             LongOpenHashSet set = byFellowship.get(g.fellowship());
-            // Two grants naming the same fellowship at different ranks share one entry; the second
-            // removal is simply a miss.
+            // Grants at different ranks share one entry; a second removal is a miss.
             if (set != null && set.remove(pos) && set.isEmpty()) {
                 byFellowship.remove(g.fellowship());
             }
         }
     }
 
-    /** Sized for one: a claim's square usually reaches a chunk no other claim's does. */
+    // Sized for one: a claim's square usually reaches a chunk no other claim's does.
     private LongOpenHashSet chunkSet(long key) {
         LongOpenHashSet positions = byChunk.get(key);
         if (positions == null) {
@@ -260,7 +235,7 @@ public class ClaimState extends PersistentState {
         return out;
     }
 
-    /** Logs travel as a string-keyed map, NBT having no other kind; the live map keys on the packed position. */
+    // Logs serialize as a string-keyed map; NBT has no other kind.
     private static Map<String, List<LogEntry>> encodeLogs(ClaimState state) {
         Map<String, List<LogEntry>> out = new LinkedHashMap<>(state.logs.size());
         for (Long2ObjectMap.Entry<Deque<LogEntry>> entry : state.logs.long2ObjectEntrySet()) {
